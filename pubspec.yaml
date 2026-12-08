@@ -1,0 +1,40 @@
+name: notebook
+description: "Notebook — an offline, multimedia block-based note taking app for Android and Windows."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  archive: ^3.6.1
+  crypto: ^3.0.5
+  file_picker: ^8.1.6
+  image: ^4.2.0
+  image_picker: ^1.1.2
+  just_audio: ^0.9.42
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  record: ^6.2.1
+  sqflite: ^2.4.1
+  sqflite_common_ffi: ^2.3.4+4
+  sqlite3_flutter_libs: ^0.5.24
+  uuid: ^4.5.1
+  video_player: ^2.9.2
+  # Windows implementations for playback (Android uses the official plugins).
+  video_player_win: ^3.3.2
+  just_audio_windows: ^0.2.4
+  desktop_drop: ^0.4.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

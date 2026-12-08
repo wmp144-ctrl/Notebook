@@ -1,0 +1,41 @@
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+// Some plugins (for example record_android) read `flutter.compileSdkVersion`
+// from the Android DSL inside their own build.gradle. Flutter creates that
+// extension only on the app project, so expose an equivalent one for plugins.
+class PluginFlutterExtension {
+    int compileSdkVersion = 35
+    int minSdkVersion = 23
+    int targetSdkVersion = 34
+    String ndkVersion = "26.1.10909125"
+    String flutterVersionCode = "1"
+    String flutterVersionName = "1.0"
+}
+
+subprojects { pluginProject ->
+    // The app project gets the real extension from the Flutter Gradle plugin.
+    if (pluginProject.name != "app") {
+        pluginProject.plugins.withId("com.android.library") {
+            if (pluginProject.extensions.findByName("flutter") == null) {
+                pluginProject.extensions.add("flutter", new PluginFlutterExtension())
+            }
+        }
+    }
+}
+
+rootProject.buildDir = "../build"
+subprojects {
+    project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+subprojects {
+    project.evaluationDependsOn(":app")
+}
+
+tasks.register("clean", Delete) {
+    delete rootProject.buildDir
+}
