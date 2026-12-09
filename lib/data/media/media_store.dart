@@ -260,6 +260,27 @@ class MediaStore {
     }
   }
 
+  /// Size of the image as the screen shows it, with the EXIF rotation applied.
+  ///
+  /// The picture is decoded at a small width, so a large photo does not fill
+  /// the memory just to read its size.
+  Future<MediaSize> readDisplaySize(File file) async {
+    ui.Codec? codec;
+    try {
+      final Uint8List bytes = await file.readAsBytes();
+      codec = await ui.instantiateImageCodec(bytes, targetWidth: 1024);
+      final ui.FrameInfo frame = await codec.getNextFrame();
+      final int width = frame.image.width;
+      final int height = frame.image.height;
+      frame.image.dispose();
+      return MediaSize(width, height);
+    } catch (_) {
+      return const MediaSize(0, 0);
+    } finally {
+      codec?.dispose();
+    }
+  }
+
   String _fallbackExtension(MediaKind kind, String requested) {
     if (requested.isNotEmpty && RegExp(r'^[a-z0-9]{1,5}$').hasMatch(requested)) {
       return requested;

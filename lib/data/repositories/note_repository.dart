@@ -515,19 +515,23 @@ class NoteRepository {
     return media;
   }
 
+  /// Updates only the given fields. An empty call is a no-op, because SQLite
+  /// rejects an UPDATE without a SET list.
   Future<void> updateMediaMeta(
     String mediaId, {
     int? durationMs,
     int? width,
     int? height,
   }) async {
+    final Map<String, Object?> values = <String, Object?>{
+      if (durationMs != null) 'duration_ms': durationMs,
+      if (width != null) 'width': width,
+      if (height != null) 'height': height,
+    };
+    if (values.isEmpty) return;
     await _db.update(
       'note_media',
-      <String, Object?>{
-        if (durationMs != null) 'duration_ms': durationMs,
-        if (width != null) 'width': width,
-        if (height != null) 'height': height,
-      },
+      values,
       where: 'id = ?',
       whereArgs: <Object?>[mediaId],
     );

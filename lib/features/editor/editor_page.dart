@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_palette.dart';
 import '../../core/utils/formatting.dart';
+import '../../data/media/media_store.dart';
 import '../../data/models/note.dart';
 import '../../data/models/note_block.dart';
 import '../../data/models/note_media.dart';
@@ -1314,11 +1315,19 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           );
           return;
         }
+        final MediaSize displaySize = await mediaService.displaySize(media);
+        if (!mounted) return;
+        if (displaySize.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('ابعاد این تصویر خوانده نشد؛ برش ممکن نیست.')),
+          );
+          return;
+        }
         final CropBox? crop = await showCropSheet(
           context,
           imagePath: path,
-          imageWidth: media.width,
-          imageHeight: media.height,
+          imageWidth: displaySize.width,
+          imageHeight: displaySize.height,
         );
         if (crop == null || !mounted) return;
         await controller.editImage(block, media, crop: crop);

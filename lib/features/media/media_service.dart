@@ -34,6 +34,13 @@ class MediaService {
 
   File fileOf(NoteMedia media) => _store.fileFor(media.relativePath);
 
+  /// Image size as the screen shows it, with the EXIF rotation applied.
+  ///
+  /// Crop rectangles are computed from this size, so they match the picture the
+  /// user sees even when the camera stored it sideways.
+  Future<MediaSize> displaySize(NoteMedia media) =>
+      _store.readDisplaySize(fileOf(media));
+
   Future<List<String>> pickImagePaths({bool fromCamera = false, bool multiple = true}) async {
     if (fromCamera) {
       if (!supportsCamera) {
@@ -228,8 +235,9 @@ class MediaService {
       extension: media.extension == 'png' ? 'png' : 'jpg',
       originalName: media.originalName,
     );
+    // The new row already carries its own size; the old row and file are
+    // removed by the next save, which keeps the note consistent.
     await _notes.insertMedia(updated);
-    await _notes.updateMediaMeta(updated.id);
     return updated;
   }
 
@@ -333,7 +341,9 @@ _TransformResult _transformImageInIsolate(_TransformRequest request) {
     if (decoded == null) {
       return const _TransformResult(null, 'invalid image');
     }
-    img.Image output = decoded;
+    // Apply the EXIF rotation first, so the result matches the picture on
+    // screen and the crop rectangle uses the same pixels.
+    img.Image output = img.bakeOrientation(decoded);
     if (request.rotateQuarterTurns != 0) {
       output = img.copyRotate(
         output,
