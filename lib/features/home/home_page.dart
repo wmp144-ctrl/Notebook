@@ -567,6 +567,24 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
+  /// Heading shown above the note list for the active filter.
+  String _paneTitle(NoteQuery query) {
+    if (query.onlyFavorites) return 'علاقه‌مندی‌ها';
+    if (query.onlyTrash) return 'سطل زباله';
+    if (query.tagId != null) return 'یادداشت‌های برچسب‌دار';
+    final String? folderId = query.folderId;
+    if (folderId != null) {
+      final List<Folder> folders = ref.watch(foldersProvider).maybeWhen(
+            data: (List<Folder> value) => value,
+            orElse: () => const <Folder>[],
+          );
+      for (final Folder folder in folders) {
+        if (folder.id == folderId) return folder.name;
+      }
+    }
+    return 'همه یادداشت‌ها';
+  }
+
   Widget _buildTopBar(
     BuildContext context,
     NoteQuery query,
@@ -577,9 +595,36 @@ class _HomePageState extends ConsumerState<HomePage> {
     final ThemeData theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
-      color: theme.colorScheme.surface,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+      ),
       child: Row(
         children: <Widget>[
+          if (!_selectionMode)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4, right: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      _paneTitle(query),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    Text(
+                      '${faNumber(notes.length)} یادداشت',
+                      style: theme.textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (!showSidebar)
             IconButton(
               onPressed: () => _scaffoldKey.currentState?.openDrawer(),
@@ -625,26 +670,35 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ] else ...<Widget>[
             Expanded(
-              child: TextField(
-                controller: _searchController,
-                focusNode: _searchFocus,
-                onChanged: _setSearch,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: 'جست‌وجو در یادداشت‌ها…',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  isDense: true,
-                  fillColor: theme.colorScheme.surfaceContainerHighest,
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          onPressed: () {
-                            _searchController.clear();
-                            ref.read(homeQueryProvider.notifier).setSearch('');
-                          },
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          tooltip: 'پاک‌کردن جست‌وجو',
-                        ),
+              flex: 3,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    onChanged: _setSearch,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: 'جست‌وجو در یادداشت‌ها…',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      isDense: true,
+                      fillColor: theme.colorScheme.surfaceContainerHighest,
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                ref
+                                    .read(homeQueryProvider.notifier)
+                                    .setSearch('');
+                              },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              tooltip: 'پاک‌کردن جست‌وجو',
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -760,35 +814,82 @@ class _HomePageState extends ConsumerState<HomePage> {
   ) {
     final ThemeData theme = Theme.of(context);
     if (notes.isEmpty) {
+      final bool filtered = ref.read(homeQueryProvider).isFiltering;
+      final bool isLight = theme.brightness == Brightness.light;
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 36, 20, 120),
         children: <Widget>[
-          SizedBox(height: MediaQuery.sizeOf(context).height * 0.18),
-          Icon(
-            Icons.edit_note_rounded,
-            size: 56,
-            color: theme.colorScheme.primary.withOpacity(0.5),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            ref.read(homeQueryProvider).isFiltering
-                ? 'چیزی با این فیلترها پیدا نشد.'
-                : 'اولین یادداشت خود را بسازید.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'متن، تصویر، ویدئو و صدا را آزادانه کنار هم بچینید — همه‌چیز روی همین دستگاه می‌ماند.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 18),
           Center(
-            child: FilledButton.icon(
-              onPressed: _createNote,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('یادداشت تازه'),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(26, 30, 26, 26),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                    colors: isLight
+                        ? <Color>[AppPalette.white, AppPalette.lavender]
+                        : <Color>[
+                            AppPalette.darkSurface,
+                            AppPalette.darkSurfaceHigh,
+                          ],
+                  ),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Container(
+                      width: 62,
+                      height: 62,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Icon(
+                        filtered
+                            ? Icons.filter_alt_off_outlined
+                            : Icons.edit_note_rounded,
+                        size: 30,
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      filtered
+                          ? 'چیزی با این فیلترها پیدا نشد.'
+                          : 'اولین یادداشت خود را بسازید.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'متن، تصویر، ویدئو و صدا را آزادانه کنار هم بچینید — همه‌چیز روی همین دستگاه می‌ماند.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 20),
+                    if (filtered)
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          _searchController.clear();
+                          ref.read(homeQueryProvider.notifier).clearFilters();
+                        },
+                        icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                        label: const Text('پاک‌کردن فیلترها'),
+                      )
+                    else
+                      FilledButton.icon(
+                        onPressed: _createNote,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('یادداشت تازه'),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],

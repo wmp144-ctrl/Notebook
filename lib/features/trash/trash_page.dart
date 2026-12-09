@@ -41,6 +41,7 @@ class _TrashPageState extends ConsumerState<TrashPage> {
         await ref.read(mediaStoreProvider).deleteAll(
           removed.map((NoteMedia item) => item.relativePath),
         );
+        if (!mounted) return;
         ref.invalidate(trashNotesProvider);
         ref.invalidate(noteCountsProvider);
         ref.invalidate(notesProvider);
@@ -233,7 +234,9 @@ class _TrashPageState extends ConsumerState<TrashPage> {
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
-                                  'حذف‌شده ${note.deletedAt == null ? '' : formatRelative(note.deletedAt!)}',
+                                  note.deletedAt == null
+                                      ? 'در سطل زباله'
+                                      : 'حذف‌شده ${formatRelative(note.deletedAt!)}',
                                   style: theme.textTheme.labelSmall,
                                 ),
                               ),

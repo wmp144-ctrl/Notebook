@@ -24,6 +24,20 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _busy = false;
   String? _busyLabel;
+  Future<int>? _mediaSizeFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _mediaSizeFuture = ref.read(mediaStoreProvider).totalSizeBytes();
+  }
+
+  /// Re-measures the media folder (called after files are deleted).
+  void _refreshMediaSize() {
+    setState(() {
+      _mediaSizeFuture = ref.read(mediaStoreProvider).totalSizeBytes();
+    });
+  }
 
   Future<void> _run(String label, Future<void> Function() action) async {
     setState(() {
@@ -94,7 +108,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ),
       );
-      setState(() {});
+      _refreshMediaSize();
     });
   }
 
@@ -398,7 +412,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                   const SizedBox(height: 8),
                   FutureBuilder<int>(
-                    future: ref.read(mediaStoreProvider).totalSizeBytes(),
+                    future: _mediaSizeFuture,
                     builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
                       return _StatRow(
                         label: 'حجم رسانه‌ها',

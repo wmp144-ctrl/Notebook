@@ -325,8 +325,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
                 Text(
-                  'یادداشت',
-                  style: theme.textTheme.labelSmall,
+                  controller.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 2),
                 _SaveStatusLine(controller: controller),
@@ -399,7 +401,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   }
 
   Widget _buildBlockList(BuildContext context, EditorController controller) {
-    final Widget list = _buildReorderableList(context, controller);
+    // Long lines are hard to read: keep the writing column centred and narrow
+    // on wide windows while the list still scrolls full height.
+    final double width = MediaQuery.sizeOf(context).width;
+    final Widget list = width > 1100
+        ? Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: _buildReorderableList(context, controller),
+            ),
+          )
+        : _buildReorderableList(context, controller);
     if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       return list;
     }
@@ -855,9 +867,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             controller.insertBlock(BlockType.paragraph, index: currentIndex + 1);
           },
           onEmptyBackspace: () {
+            // Empty text block: turn a styled block back into a paragraph
+            // first, then remove it and continue in the previous block.
             if (block.type != BlockType.paragraph) {
               controller.setBlockType(block.id, BlockType.paragraph);
+              return;
             }
+            final int currentIndex = controller.indexOfBlock(block.id);
+            if (currentIndex <= 0) return;
+            final NoteBlock previous = controller.blocks[currentIndex - 1];
+            controller.deleteBlock(block.id);
+            if (previous.isTextual) controller.focusBlock(previous.id);
           },
         );
     }

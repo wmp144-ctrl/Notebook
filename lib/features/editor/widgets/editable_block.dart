@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart' hide RichText;
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_palette.dart';
 import '../../../data/models/note_block.dart';
 import '../../../data/models/rich_text.dart';
 
@@ -103,6 +102,9 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
     }
     if (widget.autofocus && !oldWidget.autofocus) {
       _focusNode.requestFocus();
+      // Put the caret at the end so typing continues the existing sentence.
+      final int end = _controller.text.length;
+      _controller.selection = TextSelection.collapsed(offset: end);
     }
   }
 
@@ -179,8 +181,9 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
       case BlockType.heading3:
         return text.titleLarge!;
       case BlockType.quote:
+        // Uses the theme colour so quotes stay readable in dark mode too.
         return text.bodyLarge!.copyWith(
-          color: AppPalette.inkSoft,
+          color: theme.colorScheme.onSurfaceVariant,
           fontStyle: FontStyle.italic,
         );
       default:
@@ -234,7 +237,9 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
           focusedBorder: InputBorder.none,
           contentPadding: EdgeInsets.zero,
           hintText: widget.block.text.isEmpty ? _hintFor(widget.block.type) : null,
-          hintStyle: style.copyWith(color: AppPalette.inkMuted),
+          hintStyle: style.copyWith(
+            color: theme.colorScheme.onSurfaceVariant.withOpacity(0.65),
+          ),
         ),
         onChanged: _handleChanged,
       ),

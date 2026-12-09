@@ -736,6 +736,16 @@ class EditorController extends ChangeNotifier {
     _autoFocusBlockId = null;
   }
 
+  /// Moves the caret into [blockId].
+  ///
+  /// Used after a block is merged or deleted so typing continues in the
+  /// neighbouring text block instead of being lost.
+  void focusBlock(String blockId) {
+    if (indexOfBlock(blockId) < 0) return;
+    _autoFocusBlockId = blockId;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;

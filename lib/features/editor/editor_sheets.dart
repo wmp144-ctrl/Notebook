@@ -293,7 +293,11 @@ class _ExportSheet extends ConsumerWidget {
     String label,
     Future<String> Function() action,
   ) async {
+    // The sheet is popped as soon as a tile is tapped, so both the navigator
+    // and the messenger are captured first. Using them keeps this code free of
+    // "context used after dispose" errors.
     final NavigatorState navigator = Navigator.of(context);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -304,49 +308,24 @@ class _ExportSheet extends ConsumerWidget {
     try {
       final String path = await action();
       if (navigator.mounted) navigator.pop();
-      if (!context.mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (BuildContext context) {
-          final ThemeData theme = Theme.of(context);
-          return AlertDialog(
-            title: Text('خروجی آماده شد', style: theme.textTheme.titleLarge),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('$label ساخته شد:', style: theme.textTheme.bodyMedium),
-                const SizedBox(height: 8),
-                SelectableText(
-                  path,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ],
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('$label ساخته شد. مسیر: $path'),
+            action: SnackBarAction(
+              label: 'کپی مسیر',
+              onPressed: () => Clipboard.setData(ClipboardData(text: path)),
             ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: path));
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-                child: const Text('کپی مسیر'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('باشه'),
-              ),
-            ],
-          );
-        },
-      );
+          ),
+        );
     } catch (error) {
       if (navigator.mounted) navigator.pop();
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خروجی ناموفق بود: $error')),
-      );
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('خروجی ناموفق بود: $error')),
+        );
     }
   }
 
