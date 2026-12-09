@@ -50,6 +50,18 @@ enum _BlockAction {
 
 enum _NoteMenuAction { tags, versions, lock, export, info, delete }
 
+/// Word count of the textual part of the note, shown in the meta row.
+int _countWords(List<NoteBlock> blocks) {
+  int total = 0;
+  for (final NoteBlock block in blocks) {
+    if (!block.isTextual) continue;
+    final String text = block.text.plainText.trim();
+    if (text.isEmpty) continue;
+    total += text.split(RegExp(r'\s+')).length;
+  }
+  return total;
+}
+
 /// The block editor for a single note.
 ///
 /// Used as a full page on phones and as the right-hand pane on wide windows.
@@ -80,6 +92,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   String? _activeBlockId;
   bool _allowPop = false;
   bool _draggingFiles = false;
+
+  /// Study (reading) mode: the note is shown without any editing control.
+  bool _readOnly = false;
+
+  /// Guards [_close] so that a repeated back press cannot run it twice.
+  bool _closing = false;
 
   @override
   void initState() {
@@ -173,18 +191,30 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   }
 
   Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
     final EditorController? controller = _controller;
+    // The navigator is read before the await: the widget may be gone after it.
+    final NavigatorState navigator = Navigator.of(context);
     if (controller != null) {
-      await controller.flush();
+      // A slow disk write must never freeze the back action. The save keeps
+      // running in the background after this page closes.
+      await controller
+          .flush()
+          .timeout(const Duration(seconds: 3), onTimeout: () {});
     }
     if (!mounted) return;
-    ref.read(notesProvider.notifier).reload();
     if (widget.embedded) {
+      _closing = false;
+      ref.read(notesProvider.notifier).reload();
       widget.onClosed?.call();
       return;
     }
-    setState(() => _allowPop = true);
-    Navigator.of(context).maybePop();
+    // pop() (not maybePop()) removes the route directly. A PopScope that still
+    // reports canPop=false is bypassed, so the back press cannot loop.
+    _allowPop = true;
+    ref.read(notesProvider.notifier).reload();
+    navigator.pop();
   }
 
   void _handleShortcut(String action) {
@@ -246,7 +276,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       animation: controller,
       builder: (BuildContext context, Widget? _) {
         final Widget body = CallbackShortcuts(
-          bindings: <ShortcutActivator, VoidCallback>{
+          bindings: _readOnly
+              ? const <ShortcutActivator, VoidCallback>{}
+              : <ShortcutActivator, VoidCallback>{
             const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
                 _handleShortcut('bold'),
             const SingleActivator(LogicalKeyboardKey.keyI, control: true): () =>
@@ -271,12 +303,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               _buildTopBar(context, controller),
               if (controller.isBusy) const LinearProgressIndicator(minHeight: 2),
               Expanded(child: _buildBlockList(context, controller)),
-              EditorToolbar(
-                controller: controller,
-                activeBlockId: _activeBlockId,
-                selection: _selection,
-                onInsert: () => _insertAt(context, controller, null),
-              ),
+              if (!_readOnly)
+                EditorToolbar(
+                  controller: controller,
+                  activeBlockId: _activeBlockId,
+                  selection: _selection,
+                  onInsert: () => _insertAt(context, controller, null),
+                ),
             ],
           ),
         );
@@ -331,11 +364,23 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                   style: theme.textTheme.titleSmall,
                 ),
                 const SizedBox(height: 2),
-                _SaveStatusLine(controller: controller),
+                _SaveStatusLine(controller: controller, readOnly: _readOnly),
               ],
             ),
           ),
           IconButton(
+            tooltip: _readOnly
+                ? 'خروج از حالت مطالعه'
+                : 'حالت مطالعه (ویرایش غیرفعال می‌شود)',
+            onPressed: () => setState(() => _readOnly = !_readOnly),
+            isSelected: _readOnly,
+            icon: Icon(
+              _readOnly ? Icons.edit_note_rounded : Icons.menu_book_outlined,
+              color: _readOnly ? theme.colorScheme.primary : null,
+            ),
+          ),
+          if (!_readOnly)
+            IconButton(
             tooltip: note.isFavorite ? 'حذف از علاقه‌مندی' : 'افزودن به علاقه‌مندی',
             onPressed: controller.toggleFavorite,
             icon: Icon(
@@ -343,7 +388,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               color: note.isFavorite ? AppPalette.peachAccent : null,
             ),
           ),
-          IconButton(
+          if (!_readOnly)
+            IconButton(
             tooltip: note.isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن',
             onPressed: controller.togglePinned,
             icon: Icon(
@@ -351,7 +397,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               color: note.isPinned ? theme.colorScheme.primary : null,
             ),
           ),
-          IconButton(
+          if (!_readOnly)
+            IconButton(
             tooltip: 'رنگ کارت',
             onPressed: () => _pickNoteColor(context, controller),
             icon: const Icon(Icons.palette_outlined),
@@ -384,15 +431,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                 value: _NoteMenuAction.info,
                 child: _MenuRow(icon: Icons.info_outline_rounded, label: 'اطلاعات'),
               ),
-              const PopupMenuDivider(),
-              const PopupMenuItem<_NoteMenuAction>(
-                value: _NoteMenuAction.delete,
-                child: _MenuRow(
-                  icon: Icons.delete_outline_rounded,
-                  label: 'انتقال به سطل زباله',
-                  danger: true,
+              if (!_readOnly) ...<PopupMenuEntry<_NoteMenuAction>>[
+                const PopupMenuDivider(),
+                const PopupMenuItem<_NoteMenuAction>(
+                  value: _NoteMenuAction.delete,
+                  child: _MenuRow(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'انتقال به سطل زباله',
+                    danger: true,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ],
@@ -412,7 +461,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             ),
           )
         : _buildReorderableList(context, controller);
-    if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+    if (_readOnly ||
+        !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       return list;
     }
     return DropTarget(
@@ -459,6 +509,24 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   Widget _buildReorderableList(BuildContext context, EditorController controller) {
     final List<NoteBlock> blocks = controller.blocks;
+    if (_readOnly) {
+      // Study mode: one plain, scrollable document. Nothing can be moved,
+      // inserted or deleted, and the text fields do not take input.
+      return ListView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+        itemCount: blocks.length + 2,
+        itemBuilder: (BuildContext context, int index) {
+          if (index == 0) return _buildTitleSection(context, controller);
+          if (index > blocks.length) return _buildReadOnlyFooter(context);
+          return _buildBlockRow(
+            context,
+            controller,
+            blocks[index - 1],
+            index - 1,
+          );
+        },
+      );
+    }
     return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 160),
       header: _buildTitleSection(context, controller),
@@ -492,6 +560,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         TextField(
           controller: _titleController,
           focusNode: _titleFocus,
+          readOnly: _readOnly,
+          showCursor: !_readOnly,
           style: theme.textTheme.headlineMedium,
           decoration: const InputDecoration(
             filled: false,
@@ -516,9 +586,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               label: 'ویرایش ${formatRelative(controller.note.updatedAt)}',
             ),
             _MetaChip(
-              icon: Icons.widgets_outlined,
-              label: '${faNumber(controller.blocks.length)} بلوک',
+              icon: Icons.subject_rounded,
+              label: '${faNumber(_countWords(controller.blocks))} واژه',
             ),
+            if (_readOnly)
+              const _MetaChip(
+                icon: Icons.menu_book_rounded,
+                label: 'حالت مطالعه',
+              ),
             if (mediaCount > 0)
               _MetaChip(
                 icon: Icons.perm_media_outlined,
@@ -566,12 +641,34 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           OutlinedButton.icon(
             onPressed: () => _insertAt(context, controller, null),
             icon: const Icon(Icons.add_rounded),
-            label: const Text('افزودن بلوک'),
+            label: const Text('افزودن رسانه یا ساختار'),
           ),
           const SizedBox(height: 12),
           Text(
-            'ذخیره خودکار فعال است • ${faNumber(controller.blocks.length)} بلوک',
+            'ذخیره خودکار فعال است • ${faNumber(_countWords(controller.blocks))} واژه',
             textAlign: TextAlign.center,
+            style: theme.textTheme.labelSmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReadOnlyFooter(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(
+            Icons.menu_book_rounded,
+            size: 14,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'حالت مطالعه • ویرایش غیرفعال است',
             style: theme.textTheme.labelSmall,
           ),
         ],
@@ -586,9 +683,18 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     int index,
   ) {
     final ThemeData theme = Theme.of(context);
+    if (!block.isMedia) {
+      // Headings, paragraphs, lists, quotes and dividers are one flowing
+      // document. They get no frame, no drag handle and no block menu; the
+      // toolbar and the text itself handle structure.
+      return Container(
+        key: ValueKey<String>(block.id),
+        child: _buildBlockContent(context, controller, block, index),
+      );
+    }
     final bool isActive = block.id == _activeBlockId;
     final Widget handle = Padding(
-      padding: const EdgeInsets.only(top: 10, left: 2, right: 2),
+      padding: const EdgeInsets.only(top: 12, left: 4, right: 2),
       child: Icon(
         Icons.drag_indicator_rounded,
         size: 18,
@@ -596,39 +702,49 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       ),
     );
     final bool wide = MediaQuery.sizeOf(context).width > 760;
-    final Widget draggable = wide
-        ? ReorderableDragStartListener(index: index, child: handle)
-        : ReorderableDelayedDragStartListener(index: index, child: handle);
+    final Widget draggable = _readOnly
+        ? const SizedBox(width: 24)
+        : wide
+            ? ReorderableDragStartListener(index: index, child: handle)
+            : ReorderableDelayedDragStartListener(index: index, child: handle);
 
     return Container(
       key: ValueKey<String>(block.id),
-      margin: const EdgeInsets.only(bottom: 2),
+      margin: const EdgeInsets.only(top: 4, bottom: 8),
+      padding: const EdgeInsets.fromLTRB(2, 4, 2, 4),
       decoration: BoxDecoration(
-        color: isActive ? theme.colorScheme.surface : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isActive
+              ? theme.colorScheme.primary.withOpacity(0.45)
+              : theme.colorScheme.outlineVariant,
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           draggable,
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: _buildBlockContent(context, controller, block, index),
             ),
           ),
-          PopupMenuButton<_BlockAction>(
-            tooltip: 'گزینه‌های بلوک',
-            padding: EdgeInsets.zero,
-            iconSize: 18,
-            icon: Icon(
-              Icons.more_vert_rounded,
-              color: theme.colorScheme.onSurfaceVariant,
+          if (!_readOnly)
+            PopupMenuButton<_BlockAction>(
+              tooltip: 'گزینه‌های رسانه',
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              icon: Icon(
+                Icons.more_vert_rounded,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              onSelected: (value) =>
+                  _handleBlockAction(context, controller, block, index, value),
+              itemBuilder: (BuildContext context) => _blockMenuItems(block),
             ),
-            onSelected: (value) => _handleBlockAction(context, controller, block, index, value),
-            itemBuilder: (BuildContext context) => _blockMenuItems(block),
-          ),
         ],
       ),
     );
@@ -836,7 +952,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         return TextBlockWidget(
           key: ValueKey<String>('text-${block.id}'),
           block: block,
-          autofocus: controller.autoFocusBlockId == block.id,
+          autofocus: !_readOnly && controller.autoFocusBlockId == block.id,
+          readOnly: _readOnly,
           numberMarker:
               block.type == BlockType.numberedList ? '${faNumber(listNumber)}.' : null,
           onChanged: (text) => controller.updateBlockText(block.id, text),
@@ -986,8 +1103,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     if (widget.embedded) {
       widget.onClosed?.call();
     } else {
-      setState(() => _allowPop = true);
-      Navigator.of(context).maybePop();
+      _allowPop = true;
+      Navigator.of(context).pop();
     }
   }
 
@@ -1375,9 +1492,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 }
 
 class _SaveStatusLine extends StatelessWidget {
-  const _SaveStatusLine({required this.controller});
+  const _SaveStatusLine({required this.controller, this.readOnly = false});
 
   final EditorController controller;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -1385,7 +1503,11 @@ class _SaveStatusLine extends StatelessWidget {
     late final IconData icon;
     late final String label;
     late final Color color;
-    if (controller.errorMessage != null) {
+    if (readOnly) {
+      icon = Icons.menu_book_rounded;
+      label = 'حالت مطالعه • ویرایش غیرفعال است';
+      color = theme.colorScheme.onSurfaceVariant;
+    } else if (controller.errorMessage != null) {
       icon = Icons.error_outline_rounded;
       label = 'خطا در ذخیره‌سازی';
       color = theme.colorScheme.error;

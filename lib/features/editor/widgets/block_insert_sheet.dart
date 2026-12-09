@@ -66,14 +66,14 @@ Future<InsertAction?> showBlockInsertSheet(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  inMediaBlock ? 'جایگزینی رسانه' : 'افزودن بلوک',
+                  inMediaBlock ? 'جایگزینی رسانه' : 'افزودن محتوا',
                   style: theme.textTheme.titleLarge,
                 ),
                 const SizedBox(height: 4),
                 Text(
                   inMediaBlock
                       ? 'یک فایل تازه انتخاب کنید تا جای فایل فعلی بنشیند.'
-                      : 'هر جا که لازم است متن، تصویر، صدا و ویدئو را کنار هم بچینید.',
+                      : 'متن، تصویر، صدا و ویدئو را در متن یادداشت بچینید.',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 18),

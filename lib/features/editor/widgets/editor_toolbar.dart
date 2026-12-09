@@ -133,7 +133,7 @@ class EditorToolbar extends StatelessWidget {
             children: <Widget>[
               _ToolbarButton(
                 icon: Icons.add_rounded,
-                tooltip: 'افزودن بلوک',
+                tooltip: 'افزودن رسانه یا ساختار',
                 onPressed: onInsert,
                 emphasized: true,
               ),

@@ -46,6 +46,7 @@ class TextBlockWidget extends StatefulWidget {
     required this.onFocus,
     required this.onSelectionChanged,
     required this.onEmptyBackspace,
+    this.readOnly = false,
   });
 
   final NoteBlock block;
@@ -59,6 +60,9 @@ class TextBlockWidget extends StatefulWidget {
   final VoidCallback onFocus;
   final ValueChanged<TextSelection> onSelectionChanged;
   final VoidCallback onEmptyBackspace;
+
+  /// Study mode: the text can be read and selected, but not changed.
+  final bool readOnly;
 
   @override
   State<TextBlockWidget> createState() => _TextBlockWidgetState();
@@ -77,7 +81,7 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
     _focusNode.addListener(() {
       if (_focusNode.hasFocus) widget.onFocus();
     });
-    if (widget.autofocus) {
+    if (widget.autofocus && !widget.readOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focusNode.requestFocus();
       });
@@ -100,7 +104,7 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
       );
       _silent = false;
     }
-    if (widget.autofocus && !oldWidget.autofocus) {
+    if (widget.autofocus && !oldWidget.autofocus && !widget.readOnly) {
       _focusNode.requestFocus();
       // Put the caret at the end so typing continues the existing sentence.
       final int end = _controller.text.length;
@@ -142,6 +146,7 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (widget.readOnly) return KeyEventResult.ignored;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (event.logicalKey != LogicalKeyboardKey.enter) {
       return KeyEventResult.ignored;
@@ -159,6 +164,7 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
   }
 
   KeyEventResult _handleBackspace(FocusNode node, KeyEvent event) {
+    if (widget.readOnly) return KeyEventResult.ignored;
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.backspace) {
       return KeyEventResult.ignored;
@@ -223,6 +229,8 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
       child: TextField(
         controller: _controller,
         focusNode: _focusNode,
+        readOnly: widget.readOnly,
+        showCursor: !widget.readOnly,
         style: style,
         cursorColor: theme.colorScheme.primary,
         maxLines: null,
@@ -236,7 +244,9 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
           contentPadding: EdgeInsets.zero,
-          hintText: widget.block.text.isEmpty ? _hintFor(widget.block.type) : null,
+          hintText: widget.block.text.isEmpty && !widget.readOnly
+              ? _hintFor(widget.block.type)
+              : null,
           hintStyle: style.copyWith(
             color: theme.colorScheme.onSurfaceVariant.withOpacity(0.65),
           ),
@@ -280,13 +290,17 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
       content = field;
     }
 
-    return Padding(
-      padding: EdgeInsets.only(
-        top: widget.block.type.isHeading ? 14 : 6,
-        bottom: 6,
-      ),
-      child: content,
-    );
+    final EdgeInsets padding = switch (widget.block.type) {
+      BlockType.heading1 => const EdgeInsets.only(top: 22, bottom: 8),
+      BlockType.heading2 => const EdgeInsets.only(top: 18, bottom: 6),
+      BlockType.heading3 => const EdgeInsets.only(top: 14, bottom: 4),
+      BlockType.quote => const EdgeInsets.only(top: 6, bottom: 6),
+      BlockType.bulletList ||
+      BlockType.numberedList =>
+        const EdgeInsets.only(top: 2, bottom: 2),
+      _ => const EdgeInsets.only(top: 3, bottom: 3),
+    };
+    return Padding(padding: padding, child: content);
   }
 
   @override

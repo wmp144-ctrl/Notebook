@@ -190,7 +190,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   style: theme.textTheme.bodySmall),
               Text('آخرین ویرایش: ${formatDateTime(note.updatedAt)}',
                   style: theme.textTheme.bodySmall),
-              Text('تعداد بلوک: ${faNumber(blockCount)}',
+              Text('تعداد بخش‌های متن: ${faNumber(blockCount)}',
                   style: theme.textTheme.bodySmall),
               Text('رسانه: ${faNumber(note.media.length)} فایل',
                   style: theme.textTheme.bodySmall),

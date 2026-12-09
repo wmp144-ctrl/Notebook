@@ -86,6 +86,6 @@ void main() {
     await settle(tester, rounds: 60);
 
     expect(find.text('عنوان یادداشت'), findsOneWidget);
-    expect(find.text('ذخیره خودکار فعال است • ۱ بلوک'), findsOneWidget);
+    expect(find.text('ذخیره خودکار فعال است • ۰ واژه'), findsOneWidget);
   });
 }
