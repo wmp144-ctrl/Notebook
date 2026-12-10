@@ -10,6 +10,7 @@ import 'package:notebook/data/models/note_block.dart';
 import 'package:notebook/data/models/note_media.dart';
 import 'package:notebook/data/repositories/note_repository.dart';
 import 'package:notebook/features/editor/editor_controller.dart';
+import 'package:notebook/features/media/image_ops.dart';
 import 'package:notebook/features/media/media_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -134,5 +135,51 @@ void main() {
     expect(cropped, isNotNull);
     expect(cropped!.width, 20);
     expect(cropped.height, 10);
+  });
+
+  test('colour adjustments change the saved pixels', () async {
+    final Note note = await notes.createNote();
+    final img.Image grey = img.Image(width: 8, height: 8);
+    img.fill(grey, color: img.ColorRgb8(100, 100, 100));
+    final NoteMedia media = await store.writeBytes(
+      noteId: note.id,
+      bytes: Uint8List.fromList(img.encodePng(grey)),
+      kind: MediaKind.image,
+      extension: 'png',
+    );
+    await notes.insertMedia(media);
+
+    final NoteMedia edited = await mediaService.transformImage(
+      media,
+      adjust: const ColorAdjust(brightness: 0.2),
+    );
+    final img.Image decoded = img.decodeImage(
+      await store.fileFor(edited.relativePath).readAsBytes(),
+    )!;
+    final int value = decoded.getPixel(0, 0).r.toInt();
+    // 100 + 0.2 * 255 = 151
+    expect(value, inInclusiveRange(148, 154));
+    expect(edited.relativePath, isNot(media.relativePath));
+  });
+
+  test('crop rectangle is measured after the rotation', () async {
+    final Note note = await notes.createNote();
+    final img.Image source = img.Image(width: 40, height: 20);
+    img.fill(source, color: img.ColorRgb8(20, 120, 200));
+    final NoteMedia media = await store.writeBytes(
+      noteId: note.id,
+      bytes: Uint8List.fromList(img.encodePng(source)),
+      kind: MediaKind.image,
+      extension: 'png',
+    );
+    await notes.insertMedia(media);
+
+    final NoteMedia edited = await mediaService.transformImage(
+      media,
+      rotateQuarterTurns: 1,
+      crop: const CropBox(left: 0, top: 0, width: 20, height: 10),
+    );
+    expect(edited.width, 20);
+    expect(edited.height, 10);
   });
 }

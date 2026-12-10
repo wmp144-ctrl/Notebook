@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
+import 'features/audio/audio_mini_bar.dart';
 import 'features/home/home_page.dart';
 import 'state/app_providers.dart';
 import 'state/settings_controller.dart';
@@ -20,6 +21,14 @@ class NotebookApp extends ConsumerWidget {
       darkTheme: AppTheme.dark(),
       themeMode: settings.themeMode,
       themeAnimationDuration: const Duration(milliseconds: 240),
+      // The audio bar sits under every screen, so play and record keep
+      // working while the user moves around the app.
+      builder: (BuildContext context, Widget? child) => Column(
+        children: <Widget>[
+          Expanded(child: child ?? const SizedBox.shrink()),
+          const AudioMiniBar(),
+        ],
+      ),
       locale: const Locale('fa'),
       supportedLocales: const <Locale>[Locale('fa'), Locale('en')],
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[

@@ -302,4 +302,36 @@ void main() {
     expect(await repository.getNote(old.id), isNull);
     expect(await repository.getNote(recent.id), isNotNull);
   });
+
+  test('a recording keeps its peaks and lands at the end of the note', () async {
+    final Note note = await repository.createNote();
+    final NoteMedia media = NoteMedia(
+      id: 'rec-1',
+      noteId: note.id,
+      kind: MediaKind.audio,
+      relativePath: 'audio/rec-1.m4a',
+      durationMs: 1500,
+      waveform: const <double>[0, 0.5, 1],
+      createdAt: DateTime.now(),
+    );
+    final bool added = await repository.appendMediaBlock(
+      noteId: note.id,
+      media: media,
+    );
+    expect(added, isTrue);
+
+    final List<NoteBlock> blocks = await repository.loadBlocks(note.id);
+    expect(blocks.last.type, BlockType.audio);
+    expect(blocks.last.mediaId, 'rec-1');
+
+    final List<NoteMedia> stored = await repository.loadMedia(note.id);
+    final NoteMedia loaded =
+        stored.firstWhere((NoteMedia item) => item.id == 'rec-1');
+    expect(loaded.durationMs, 1500);
+    expect(loaded.waveform, hasLength(3));
+    expect(loaded.waveform[0], 0);
+    expect(loaded.waveform[1], closeTo(0.5, 0.01));
+    expect(loaded.waveform[2], closeTo(1, 0.01));
+    expect(loaded.waveformEncoded, NoteMedia.encodeWaveform(media.waveform));
+  });
 }

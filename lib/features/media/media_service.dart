@@ -11,6 +11,7 @@ import 'package:record/record.dart';
 import '../../data/media/media_store.dart';
 import '../../data/models/note_media.dart';
 import '../../data/repositories/note_repository.dart';
+import 'image_ops.dart';
 
 /// Picks media, records audio and stores everything inside the app folder.
 ///
@@ -169,10 +170,14 @@ class MediaService {
   }
 
   /// Imports a finished recording and deletes the temporary file afterwards.
+  ///
+  /// [waveform] holds the peaks the recorder measured, 0..1 each, so the note
+  /// can draw the same shape later.
   Future<NoteMedia?> importRecording(
     String noteId,
     String temporaryPath, {
     Duration? duration,
+    List<double> waveform = const <double>[],
   }) async {
     try {
       final NoteMedia media = await importPath(
@@ -182,10 +187,13 @@ class MediaService {
       );
       final NoteMedia updated = media.copyWith(
         durationMs: duration?.inMilliseconds ?? 0,
+        waveform: waveform,
       );
-      if (updated.durationMs != media.durationMs) {
-        await _notes.updateMediaMeta(media.id, durationMs: updated.durationMs);
-      }
+      await _notes.updateMediaMeta(
+        media.id,
+        durationMs: updated.durationMs,
+        waveform: updated.waveform,
+      );
       return updated;
     } finally {
       try {
@@ -197,13 +205,15 @@ class MediaService {
     }
   }
 
-  /// Rotates, flips and/or crops an image, replacing the stored file.
+  /// Rotates, flips, crops and adjusts the colours of an image.
   Future<NoteMedia> transformImage(
     NoteMedia media, {
     int rotateQuarterTurns = 0,
     bool flipHorizontal = false,
     bool flipVertical = false,
     CropBox? crop,
+    CropRegion? cropRegion,
+    ColorAdjust adjust = const ColorAdjust(),
   }) async {
     if (media.kind != MediaKind.image) {
       throw MediaException('این فایل تصویر نیست.');
@@ -222,6 +232,8 @@ class MediaService {
       cropTop: crop?.top,
       cropWidth: crop?.width,
       cropHeight: crop?.height,
+      cropRegion: cropRegion,
+      colorMatrix: adjust.isDefault ? null : adjust.matrix(),
       extension: media.extension == 'png' ? 'png' : 'jpg',
     );
     final _TransformResult result = await compute(_transformImageInIsolate, request);
@@ -264,6 +276,30 @@ class MediaService {
   }
 }
 
+/// Crop rectangle as fractions (0..1) of the rotated picture.
+///
+/// Fractions keep the crop exact whatever the real pixel size is, so the
+/// editor never needs to decode the full image just to place the box.
+class CropRegion {
+  const CropRegion({
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+  });
+
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+
+  bool get isFullPicture =>
+      left <= 0.0005 &&
+      top <= 0.0005 &&
+      width >= 0.999 &&
+      height >= 0.999;
+}
+
 /// Crop rectangle in source-image pixels.
 class CropBox {
   const CropBox({
@@ -285,6 +321,40 @@ class AudioRecorderHandle {
   final AudioRecorder _recorder;
   final String temporaryPath;
   final DateTime startedAt = DateTime.now();
+  DateTime? _pausedAt;
+  Duration _pausedTotal = Duration.zero;
+  bool _paused = false;
+
+  bool get isPaused => _paused;
+
+  /// Level of the microphone, 0 (silence) to 1 (loud), about eight times a
+  /// second. The recorder screen draws it as a live waveform.
+  Stream<double> amplitudes() {
+    return _recorder.onAmplitudeChanged(const Duration(milliseconds: 120)).map(
+      (Amplitude value) {
+        final double db = value.current.clamp(-60.0, 0.0);
+        return ((db + 60) / 60).clamp(0.0, 1.0);
+      },
+    );
+  }
+
+  Future<void> pause() async {
+    if (_paused) return;
+    await _recorder.pause();
+    _paused = true;
+    _pausedAt = DateTime.now();
+  }
+
+  Future<void> resume() async {
+    if (!_paused) return;
+    await _recorder.resume();
+    _paused = false;
+    final DateTime? pausedAt = _pausedAt;
+    if (pausedAt != null) {
+      _pausedTotal += DateTime.now().difference(pausedAt);
+    }
+    _pausedAt = null;
+  }
 
   Future<String?> stop() async {
     final String? path = await _recorder.stop();
@@ -300,7 +370,11 @@ class AudioRecorderHandle {
     }
   }
 
-  Duration get elapsed => DateTime.now().difference(startedAt);
+  /// Time recorded so far, not counting paused time.
+  Duration get elapsed {
+    final DateTime now = _paused ? (_pausedAt ?? DateTime.now()) : DateTime.now();
+    return now.difference(startedAt) - _pausedTotal;
+  }
 }
 
 class _TransformRequest {
@@ -314,6 +388,8 @@ class _TransformRequest {
     this.cropTop,
     this.cropWidth,
     this.cropHeight,
+    this.cropRegion,
+    this.colorMatrix,
   });
 
   final Uint8List bytes;
@@ -325,6 +401,8 @@ class _TransformRequest {
   final int? cropTop;
   final int? cropWidth;
   final int? cropHeight;
+  final CropRegion? cropRegion;
+  final List<double>? colorMatrix;
 }
 
 class _TransformResult {
@@ -356,10 +434,19 @@ _TransformResult _transformImageInIsolate(_TransformRequest request) {
     if (request.flipVertical) {
       output = img.flipVertical(output);
     }
-    final int? left = request.cropLeft;
-    final int? top = request.cropTop;
-    final int? width = request.cropWidth;
-    final int? height = request.cropHeight;
+    final CropRegion? region = request.cropRegion;
+    final int? left = region != null
+        ? (region.left * output.width).round()
+        : request.cropLeft;
+    final int? top = region != null
+        ? (region.top * output.height).round()
+        : request.cropTop;
+    final int? width = region != null
+        ? (region.width * output.width).round()
+        : request.cropWidth;
+    final int? height = region != null
+        ? (region.height * output.height).round()
+        : request.cropHeight;
     if (left != null && top != null && width != null && height != null) {
       final int safeWidth = width.clamp(1, output.width);
       final int safeHeight = height.clamp(1, output.height);
@@ -372,6 +459,19 @@ _TransformResult _transformImageInIsolate(_TransformRequest request) {
         width: safeWidth,
         height: safeHeight,
       );
+    }
+    final List<double>? matrix = request.colorMatrix;
+    if (matrix != null) {
+      final ColorMatrix colors = ColorMatrix(matrix);
+      for (final img.Pixel pixel in output) {
+        final num r = pixel.r;
+        final num g = pixel.g;
+        final num b = pixel.b;
+        pixel
+          ..r = colors.red(r, g, b)
+          ..g = colors.green(r, g, b)
+          ..b = colors.blue(r, g, b);
+      }
     }
     final Uint8List bytes = request.extension == 'png'
         ? Uint8List.fromList(img.encodePng(output))

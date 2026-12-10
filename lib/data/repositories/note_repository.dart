@@ -508,6 +508,7 @@ class NoteRepository {
         'width': media.width,
         'height': media.height,
         'size_bytes': media.sizeBytes,
+        'waveform': media.waveformEncoded,
         'created_at': media.createdAt.millisecondsSinceEpoch,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -522,11 +523,13 @@ class NoteRepository {
     int? durationMs,
     int? width,
     int? height,
+    List<double>? waveform,
   }) async {
     final Map<String, Object?> values = <String, Object?>{
       if (durationMs != null) 'duration_ms': durationMs,
       if (width != null) 'width': width,
       if (height != null) 'height': height,
+      if (waveform != null) 'waveform': NoteMedia.encodeWaveform(waveform),
     };
     if (values.isEmpty) return;
     await _db.update(
@@ -535,6 +538,28 @@ class NoteRepository {
       where: 'id = ?',
       whereArgs: <Object?>[mediaId],
     );
+  }
+
+  /// Adds [media] as a new audio block at the end of a note.
+  ///
+  /// Used by background recording: the note can be closed while the recorder
+  /// runs, so no editor is open to insert the block.
+  Future<bool> appendMediaBlock({
+    required String noteId,
+    required NoteMedia media,
+  }) async {
+    final Note? note = await getNote(noteId);
+    if (note == null) return false;
+    final List<NoteBlock> blocks = await loadBlocks(noteId);
+    await insertMedia(media);
+    await saveNote(
+      note: note,
+      blocks: <NoteBlock>[
+        ...blocks,
+        NoteBlock(id: newId(), type: BlockType.audio, mediaId: media.id),
+      ],
+    );
+    return true;
   }
 
   Future<List<NoteMedia>> allMedia() async {
@@ -721,6 +746,7 @@ class NoteRepository {
         width: (row['width'] as num?)?.toInt() ?? 0,
         height: (row['height'] as num?)?.toInt() ?? 0,
         sizeBytes: (row['size_bytes'] as num?)?.toInt() ?? 0,
+        waveform: NoteMedia.decodeWaveform(row['waveform']),
         createdAt: DateTime.fromMillisecondsSinceEpoch(
           (row['created_at'] as num?)?.toInt() ?? 0,
         ),

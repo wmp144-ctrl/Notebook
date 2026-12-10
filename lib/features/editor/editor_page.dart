@@ -22,11 +22,12 @@ import '../lock/pin_dialogs.dart';
 import '../media/media_service.dart';
 import 'editor_controller.dart';
 import 'editor_sheets.dart';
-import 'widgets/audio_recorder_sheet.dart';
+import '../audio/audio_hub.dart';
+import '../audio/audio_recorder_page.dart';
+import '../media/image_editor_page.dart';
 import 'widgets/block_insert_sheet.dart';
 import 'widgets/editable_block.dart';
 import 'widgets/editor_toolbar.dart';
-import 'widgets/image_tools_sheet.dart';
 import 'widgets/media_blocks.dart';
 
 enum _BlockAction {
@@ -87,6 +88,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   final TextEditingController _titleController = TextEditingController();
   final FocusNode _titleFocus = FocusNode();
   AppLifecycleListener? _lifecycle;
+  AudioHub? _audioHub;
   bool _loading = true;
   String? _loadError;
   TextSelection? _selection;
@@ -103,6 +105,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   @override
   void initState() {
     super.initState();
+    _audioHub = ref.read(audioHubProvider);
     _lifecycle = AppLifecycleListener(
       onPause: () => unawaited(_controller?.save() ?? Future<void>.value()),
     );
@@ -176,6 +179,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   @override
   void dispose() {
     _lifecycle?.dispose();
+    // A running recording still belongs to the hub: it saves into the note
+    // itself once the editor is gone.
+    _audioHub?.onRecordingSaved = null;
     final EditorController? controller = _controller;
     if (controller != null) {
       controller.removeListener(_onControllerChanged);
@@ -809,7 +815,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         if (block.type == BlockType.image)
           const PopupMenuItem<_BlockAction>(
             value: _BlockAction.editImage,
-            child: _MenuRow(icon: Icons.crop_rotate_rounded, label: 'چرخش، برش و اندازه'),
+            child: _MenuRow(icon: Icons.crop_rotate_rounded, label: 'ویرایش'),
           ),
         if (block.type == BlockType.image)
           const PopupMenuItem<_BlockAction>(
@@ -1225,15 +1231,19 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         break;
       case InsertAction.recordAudio:
         if (!mounted) return;
-        final RecordingResult? result = await showAudioRecorderSheet(
+        final AudioHub hub = _audioHub ?? ref.read(audioHubProvider);
+        hub.onRecordingSaved = (RecordingFinish finish) async {
+          await controller.addRecording(
+            finish.path,
+            finish.duration,
+            waveform: finish.peaks,
+            atIndex: index,
+          );
+        };
+        await openAudioRecorderPage(
           context,
-          mediaService: mediaService,
-        );
-        if (result == null) return;
-        await controller.addRecording(
-          result.path,
-          result.duration,
-          atIndex: index,
+          hub: hub,
+          noteId: controller.note.id,
         );
         break;
     }
@@ -1270,12 +1280,20 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         await controller.importReplacement(block.id);
         break;
       case InsertAction.recordAudio:
-        final RecordingResult? result = await showAudioRecorderSheet(
+        final AudioHub hub = _audioHub ?? ref.read(audioHubProvider);
+        hub.onRecordingSaved = (RecordingFinish finish) async {
+          await controller.recordAndReplace(
+            block.id,
+            finish.path,
+            finish.duration,
+            waveform: finish.peaks,
+          );
+        };
+        await openAudioRecorderPage(
           context,
-          mediaService: mediaService,
+          hub: hub,
+          noteId: controller.note.id,
         );
-        if (result == null) return;
-        await controller.recordAndReplace(block.id, result.path, result.duration);
         break;
       default:
         break;
@@ -1291,48 +1309,29 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     if (media == null) return;
     final MediaService mediaService = ref.read(mediaServiceProvider);
     final String path = mediaService.pathOf(media);
-    final ImageToolAction? action =
-        await showImageToolsSheet(context, previewPath: path);
-    if (action == null || !mounted) return;
-    switch (action) {
-      case ImageToolAction.rotateRight:
-        await controller.editImage(block, media, rotateQuarterTurns: 1);
-        break;
-      case ImageToolAction.rotateLeft:
-        await controller.editImage(block, media, rotateQuarterTurns: 3);
-        break;
-      case ImageToolAction.flipHorizontal:
-        await controller.editImage(block, media, flipHorizontal: true);
-        break;
-      case ImageToolAction.flipVertical:
-        await controller.editImage(block, media, flipVertical: true);
-        break;
-      case ImageToolAction.crop:
-        if (!mounted) return;
-        if (media.width <= 0 || media.height <= 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ابعاد این تصویر خوانده نشد؛ برش ممکن نیست.')),
-          );
-          return;
-        }
-        final MediaSize displaySize = await mediaService.displaySize(media);
-        if (!mounted) return;
-        if (displaySize.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('ابعاد این تصویر خوانده نشد؛ برش ممکن نیست.')),
-          );
-          return;
-        }
-        final CropBox? crop = await showCropSheet(
-          context,
-          imagePath: path,
-          imageWidth: displaySize.width,
-          imageHeight: displaySize.height,
-        );
-        if (crop == null || !mounted) return;
-        await controller.editImage(block, media, crop: crop);
-        break;
+    final MediaSize displaySize = await mediaService.displaySize(media);
+    if (!mounted) return;
+    if (displaySize.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('این تصویر باز نمی‌شود؛ ویرایش ممکن نیست.')),
+      );
+      return;
     }
+    final ImageEditResult? result = await openImageEditor(
+      context,
+      imagePath: path,
+      imageSize: displaySize,
+    );
+    if (result == null || result.isEmpty || !mounted) return;
+    await controller.editImage(
+      block,
+      media,
+      rotateQuarterTurns: result.quarterTurns,
+      flipHorizontal: result.flipHorizontal,
+      flipVertical: result.flipVertical,
+      cropRegion: result.crop,
+      adjust: result.adjust,
+    );
   }
 
   Future<void> _editWidth(

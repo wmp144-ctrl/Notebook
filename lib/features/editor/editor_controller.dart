@@ -13,6 +13,7 @@ import '../../data/models/note_block.dart';
 import '../../data/models/note_version.dart';
 import '../../data/models/rich_text.dart';
 import '../../data/repositories/note_repository.dart';
+import '../media/image_ops.dart';
 import '../media/media_service.dart';
 
 enum SaveStatus { idle, pending, saving, saved, error }
@@ -461,12 +462,14 @@ class EditorController extends ChangeNotifier {
     String path,
     Duration duration, {
     int? atIndex,
+    List<double> waveform = const <double>[],
   }) async {
     await _runBusy(() async {
       final NoteMedia? imported = await _mediaService.importRecording(
         _note.id,
         path,
         duration: duration,
+        waveform: waveform,
       );
       if (imported == null) return;
       _media[imported.id] = imported;
@@ -478,13 +481,15 @@ class EditorController extends ChangeNotifier {
   Future<void> recordAndReplace(
     String blockId,
     String path,
-    Duration duration,
-  ) async {
+    Duration duration, {
+    List<double> waveform = const <double>[],
+  }) async {
     await _runBusy(() async {
       final NoteMedia? media = await _mediaService.importRecording(
         _note.id,
         path,
         duration: duration,
+        waveform: waveform,
       );
       if (media == null) return;
       await replaceMedia(blockId, media);
@@ -577,6 +582,8 @@ class EditorController extends ChangeNotifier {
     bool flipHorizontal = false,
     bool flipVertical = false,
     CropBox? crop,
+    CropRegion? cropRegion,
+    ColorAdjust adjust = const ColorAdjust(),
   }) async {
     await _runBusy(() async {
       final NoteMedia updated = await _mediaService.transformImage(
@@ -585,6 +592,8 @@ class EditorController extends ChangeNotifier {
         flipHorizontal: flipHorizontal,
         flipVertical: flipVertical,
         crop: crop,
+        cropRegion: cropRegion,
+        adjust: adjust,
       );
       await replaceMedia(block.id, updated);
       _noticeMessage = 'تصویر ویرایش شد.';

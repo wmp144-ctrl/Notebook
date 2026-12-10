@@ -9,6 +9,7 @@ import '../data/repositories/note_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/tag_repository.dart';
 import '../data/transfer/transfer_service.dart';
+import '../features/audio/audio_hub.dart';
 import '../features/media/media_service.dart';
 import 'settings_controller.dart';
 
@@ -64,6 +65,17 @@ final Provider<MediaService> mediaServiceProvider = Provider<MediaService>(
     notes: ref.watch(noteRepositoryProvider),
   ),
 );
+
+/// One audio player and one recorder for the whole app, so sound keeps going
+/// when the user leaves the note.
+final Provider<AudioHub> audioHubProvider = Provider<AudioHub>((Ref ref) {
+  final AudioHub hub = AudioHub(
+    media: ref.watch(mediaServiceProvider),
+    notes: ref.watch(noteRepositoryProvider),
+  );
+  ref.onDispose(hub.dispose);
+  return hub;
+});
 
 final StateNotifierProvider<SettingsController, AppSettings>
     settingsControllerProvider =

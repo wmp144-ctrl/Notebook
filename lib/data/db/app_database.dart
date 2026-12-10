@@ -11,7 +11,7 @@ class AppDatabase {
 
   final Database db;
 
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 
   /// Opens (and migrates) the database file inside [directory].
   static Future<AppDatabase> open({
@@ -115,6 +115,7 @@ class AppDatabase {
         width INTEGER NOT NULL DEFAULT 0,
         height INTEGER NOT NULL DEFAULT 0,
         size_bytes INTEGER NOT NULL DEFAULT 0,
+        waveform TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL
       )
     ''');
@@ -164,5 +165,11 @@ class AppDatabase {
   ) async {
     // v1 is the initial schema; later versions append `if (oldVersion < N)`
     // blocks here.
+    if (oldVersion < 2) {
+      // Recorded audio keeps its peaks so the note can draw the waveform.
+      await db.execute(
+        "ALTER TABLE note_media ADD COLUMN waveform TEXT NOT NULL DEFAULT ''",
+      );
+    }
   }
 }

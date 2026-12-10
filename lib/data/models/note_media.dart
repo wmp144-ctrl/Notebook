@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 enum MediaKind {
@@ -42,6 +44,7 @@ class NoteMedia {
     this.width = 0,
     this.height = 0,
     this.sizeBytes = 0,
+    this.waveform = const <double>[],
     required this.createdAt,
   });
 
@@ -57,6 +60,12 @@ class NoteMedia {
   final int width;
   final int height;
   final int sizeBytes;
+
+  /// Peaks of a recording, 0..1 each, about one per 120 ms.
+  ///
+  /// Imported audio files have no peaks, so the player draws a neutral shape
+  /// for them.
+  final List<double> waveform;
   final DateTime createdAt;
 
   bool get isImage => kind == MediaKind.image;
@@ -75,6 +84,7 @@ class NoteMedia {
     int? width,
     int? height,
     int? sizeBytes,
+    List<double>? waveform,
   }) {
     return NoteMedia(
       id: id,
@@ -87,8 +97,37 @@ class NoteMedia {
       width: width ?? this.width,
       height: height ?? this.height,
       sizeBytes: sizeBytes ?? this.sizeBytes,
+      waveform: waveform ?? this.waveform,
       createdAt: createdAt,
     );
+  }
+
+  /// Compact text form of [waveform], one byte per peak.
+  String get waveformEncoded => encodeWaveform(waveform);
+
+  static String encodeWaveform(List<double> peaks) {
+    if (peaks.isEmpty) return '';
+    final List<int> bytes = <int>[
+      for (final double peak in peaks) (peak.clamp(0.0, 1.0) * 255).round(),
+    ];
+    return base64Encode(bytes);
+  }
+
+  static List<double> decodeWaveform(Object? value) {
+    if (value is List) {
+      return <double>[
+        for (final Object? item in value)
+          if (item is num) item.toDouble().clamp(0.0, 1.0),
+      ];
+    }
+    final String raw = value?.toString() ?? '';
+    if (raw.isEmpty) return const <double>[];
+    try {
+      final List<int> bytes = base64Decode(raw);
+      return <double>[for (final int byte in bytes) byte / 255];
+    } catch (_) {
+      return const <double>[];
+    }
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -102,6 +141,7 @@ class NoteMedia {
         if (width > 0) 'width': width,
         if (height > 0) 'height': height,
         if (sizeBytes > 0) 'size': sizeBytes,
+        if (waveform.isNotEmpty) 'waveform': waveformEncoded,
         'createdAt': createdAt.millisecondsSinceEpoch,
       };
 
@@ -126,6 +166,7 @@ class NoteMedia {
       width: (map['width'] as num?)?.toInt() ?? 0,
       height: (map['height'] as num?)?.toInt() ?? 0,
       sizeBytes: (map['size'] as num?)?.toInt() ?? 0,
+      waveform: decodeWaveform(map['waveform']),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         created == 0 ? DateTime.now().millisecondsSinceEpoch : created,
       ),

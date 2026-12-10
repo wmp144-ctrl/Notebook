@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:just_audio/just_audio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/theme/app_palette.dart';
 import '../../../core/utils/formatting.dart';
 import '../../../data/models/note_media.dart';
+import '../../../state/app_providers.dart';
+import '../../audio/audio_hub.dart';
+import '../../audio/waveform.dart';
 
 /// Image block: renders the stored file with a hard memory ceiling so a note
 /// with twenty photos still scrolls smoothly.
@@ -292,8 +295,12 @@ class _VideoBlockContentState extends State<VideoBlockContent> {
   }
 }
 
-/// Audio block with play/pause, progress and duration.
-class AudioBlockContent extends StatefulWidget {
+/// Audio block: waveform, play/pause and the elapsed time.
+///
+/// Playback runs in the app-wide [AudioHub], so the sound keeps playing when
+/// the user scrolls away or closes the note. The shape comes from the peaks
+/// measured while recording.
+class AudioBlockContent extends ConsumerStatefulWidget {
   const AudioBlockContent({
     super.key,
     required this.media,
@@ -308,160 +315,139 @@ class AudioBlockContent extends StatefulWidget {
   final ValueChanged<Duration>? onDurationKnown;
 
   @override
-  State<AudioBlockContent> createState() => _AudioBlockContentState();
+  ConsumerState<AudioBlockContent> createState() => _AudioBlockContentState();
 }
 
-class _AudioBlockContentState extends State<AudioBlockContent> {
-  final AudioPlayer _player = AudioPlayer();
-  StreamSubscription<PlayerState>? _stateSubscription;
-  StreamSubscription<Duration>? _positionSubscription;
-  StreamSubscription<Duration?>? _durationSubscription;
-  Duration _position = Duration.zero;
-  Duration _duration = Duration.zero;
-  bool _playing = false;
-  bool _ready = false;
-  String? _error;
+class _AudioBlockContentState extends ConsumerState<AudioBlockContent> {
+  bool _missing = false;
 
   @override
   void initState() {
     super.initState();
-    _setup();
+    _missing = !File(widget.absolutePath).existsSync();
   }
 
-  Future<void> _setup() async {
-    if (!File(widget.absolutePath).existsSync()) {
-      setState(() => _error = 'فایل صوتی پیدا نشد');
+  Future<void> _toggle(AudioHub hub) async {
+    final bool isCurrent = hub.isCurrent(widget.media);
+    if (isCurrent) {
+      await hub.togglePlay();
       return;
     }
-    try {
-      final Duration? duration = await _player.setFilePath(widget.absolutePath);
-      _stateSubscription = _player.playerStateStream.listen((PlayerState state) {
-        if (!mounted) return;
-        setState(() => _playing = state.playing);
-        if (state.processingState == ProcessingState.completed) {
-          _player.pause();
-          _player.seek(Duration.zero);
-        }
-      });
-      _positionSubscription = _player.positionStream.listen((Duration value) {
-        if (!mounted) return;
-        setState(() => _position = value);
-      });
-      _durationSubscription = _player.durationStream.listen((Duration? value) {
-        if (!mounted || value == null) return;
-        setState(() => _duration = value);
-        widget.onDurationKnown?.call(value);
-      });
-      if (!mounted) return;
-      setState(() {
-        _ready = true;
-        _duration = duration ?? Duration.zero;
-      });
-      if (duration != null && duration > Duration.zero) {
-        widget.onDurationKnown?.call(duration);
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = 'پخش این فایل صوتی ممکن نیست');
-    }
+    await hub.play(widget.media, widget.absolutePath, widget.title);
+    final Duration length = hub.duration;
+    if (length > Duration.zero) widget.onDurationKnown?.call(length);
   }
 
-  @override
-  void dispose() {
-    _stateSubscription?.cancel();
-    _positionSubscription?.cancel();
-    _durationSubscription?.cancel();
-    _player.dispose();
-    super.dispose();
+  void _reportDuration(AudioHub hub) {
+    if (!hub.isCurrent(widget.media)) return;
+    final Duration length = hub.duration;
+    if (length <= Duration.zero) return;
+    if (length.inMilliseconds == widget.media.durationMs) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onDurationKnown?.call(length);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final AudioHub hub = ref.watch(audioHubProvider);
+    if (_missing) {
+      return _BrokenMedia(label: 'فایل صوتی پیدا نشد');
+    }
+    final bool isCurrent = hub.isCurrent(widget.media);
+    final bool playing = isCurrent && hub.isPlaying;
+    final Duration duration = isCurrent && hub.duration > Duration.zero
+        ? hub.duration
+        : Duration(milliseconds: widget.media.durationMs);
+    final Duration position = isCurrent ? hub.position : Duration.zero;
+    final double progress = duration.inMilliseconds <= 0
+        ? 0
+        : (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+    if (isCurrent) _reportDuration(hub);
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 12, 10),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
-      child: _error != null
-          ? Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.error_outline, color: theme.colorScheme.error, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(_error!, style: theme.textTheme.bodySmall)),
-                ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              IconButton.filledTonal(
+                onPressed: () => _toggle(hub),
+                icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                tooltip: playing ? 'توقف' : 'پخش',
               ),
-            )
-          : Row(
-              children: <Widget>[
-                IconButton.filledTonal(
-                  onPressed: !_ready
-                      ? null
-                      : () async {
-                          if (_playing) {
-                            await _player.pause();
-                          } else {
-                            await _player.play();
-                          }
-                        },
-                  icon: Icon(
-                    _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  ),
-                  tooltip: _playing ? 'توقف' : 'پخش',
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 2.5,
-                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                        ),
-                        child: Slider(
-                          value: _duration.inMilliseconds == 0
-                              ? 0
-                              : _position.inMilliseconds
-                                  .clamp(0, _duration.inMilliseconds)
-                                  .toDouble(),
-                          max: _duration.inMilliseconds.toDouble().clamp(1, double.infinity),
-                          onChanged: !_ready
-                              ? null
-                              : (double value) => _player
-                                  .seek(Duration(milliseconds: value.round())),
-                        ),
-                      ),
-                      Row(
-                        children: <Widget>[
-                          Text(
-                            formatDuration(_position),
-                            style: theme.textTheme.labelSmall,
-                          ),
-                          const Spacer(),
-                          Text(
-                            formatDuration(_duration),
-                            style: theme.textTheme.labelSmall,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${formatDuration(position)} / ${formatDuration(duration)}',
+                style: theme.textTheme.labelSmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (TapDownDetails details) {
+                  if (duration.inMilliseconds <= 0) return;
+                  final double fraction =
+                      (details.localPosition.dx / constraints.maxWidth).clamp(0.0, 1.0);
+                  if (!isCurrent) {
+                    unawaited(_toggle(hub).then((_) {
+                      if (mounted) {
+                        hub.seek(Duration(
+                          milliseconds:
+                              (duration.inMilliseconds * fraction).round(),
+                        ));
+                      }
+                    }));
+                    return;
+                  }
+                  hub.seek(Duration(
+                    milliseconds: (duration.inMilliseconds * fraction).round(),
+                  ));
+                },
+                child: WaveformBars(
+                  peaks: widget.media.waveform,
+                  progress: progress,
+                  seed: widget.media.id.hashCode,
+                  height: 40,
+                  bars: 56,
+                  color: theme.colorScheme.onSurfaceVariant.withOpacity(0.28),
+                  playedColor: AppPalette.mintAccent,
                 ),
-                const SizedBox(width: 8),
-                Icon(Icons.graphic_eq_rounded, color: AppPalette.mintAccent.withOpacity(0.9)),
-              ],
+              );
+            },
+          ),
+          if (hub.playerError != null && isCurrent)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                hub.playerError!,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
             ),
+        ],
+      ),
     );
   }
 }
