@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide RichText;
 import 'package:flutter/services.dart';
 
+import '../../../core/utils/formatting.dart';
 import '../../../data/models/note_block.dart';
 import '../../../data/models/rich_text.dart';
 
@@ -73,10 +74,14 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
   final FocusNode _focusNode = FocusNode();
   bool _silent = false;
 
+  /// Base direction of the block, taken from its first letter.
+  TextFlow _flow = TextFlow.rtl;
+
   @override
   void initState() {
     super.initState();
     _controller = RichTextEditingController(text: widget.block.text);
+    _flow = textFlowFor(_controller.text);
     _controller.addListener(_handleSelection);
     _focusNode.addListener(() {
       if (_focusNode.hasFocus) widget.onFocus();
@@ -103,6 +108,7 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
         ),
       );
       _silent = false;
+      _flow = textFlowFor(widget.block.text.plainText);
     }
     if (widget.autofocus && !oldWidget.autofocus && !widget.readOnly) {
       _focusNode.requestFocus();
@@ -114,7 +120,16 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
 
   void _handleSelection() {
     if (_silent) return;
+    _syncFlow();
     widget.onSelectionChanged(_controller.selection);
+  }
+
+  /// Follows the language of the typed text without rebuilding on every key.
+  void _syncFlow() {
+    if (!mounted) return;
+    final TextFlow next = textFlowFor(_controller.text);
+    if (next == _flow) return;
+    setState(() => _flow = next);
   }
 
   void _handleChanged(String value) {
@@ -220,6 +235,14 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
     final ThemeData theme = Theme.of(context);
     final TextStyle style = _styleFor(context);
     final bool isList = widget.block.type.isList;
+    final TextDirection direction =
+        _flow == TextFlow.ltr ? TextDirection.ltr : TextDirection.rtl;
+    final TextAlign align = switch (widget.block.align) {
+      'left' => TextAlign.left,
+      'center' => TextAlign.center,
+      'right' => TextAlign.right,
+      _ => TextAlign.start,
+    };
     final Widget field = Focus(
       onKeyEvent: (FocusNode node, KeyEvent event) {
         final KeyEventResult enter = _handleKey(node, event);
@@ -232,6 +255,7 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
         readOnly: widget.readOnly,
         showCursor: !widget.readOnly,
         style: style,
+        textAlign: align,
         cursorColor: theme.colorScheme.primary,
         maxLines: null,
         keyboardType: TextInputType.multiline,
@@ -300,7 +324,10 @@ class _TextBlockWidgetState extends State<TextBlockWidget> {
         const EdgeInsets.only(top: 2, bottom: 2),
       _ => const EdgeInsets.only(top: 3, bottom: 3),
     };
-    return Padding(padding: padding, child: content);
+    return Padding(
+      padding: padding,
+      child: Directionality(textDirection: direction, child: content),
+    );
   }
 
   @override

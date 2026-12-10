@@ -644,30 +644,45 @@ class TransferService {
   String _captionSuffix(NoteBlock block) =>
       block.caption == null ? '' : ': ${block.caption}';
 
+  /// `dir="auto"` keeps mixed Persian/English text in the right order, and the
+  /// chosen alignment is written out when the block has one.
+  String _textAttrs(NoteBlock block) {
+    final String? align = block.align;
+    return align == null
+        ? ' dir="auto"'
+        : ' dir="auto" style="text-align:$align"';
+  }
+
   String _toHtml(_ExportNote item, String assetsFolder) {
     final StringBuffer body = StringBuffer();
     for (final NoteBlock block in item.blocks) {
       switch (block.type) {
         case BlockType.paragraph:
-          body.writeln('<p>${_inlineHtml(block.text)}</p>');
+          body.writeln('<p${_textAttrs(block)}>${_inlineHtml(block.text)}</p>');
           break;
         case BlockType.heading1:
-          body.writeln('<h1>${_inlineHtml(block.text)}</h1>');
+          body.writeln('<h1${_textAttrs(block)}>${_inlineHtml(block.text)}</h1>');
           break;
         case BlockType.heading2:
-          body.writeln('<h2>${_inlineHtml(block.text)}</h2>');
+          body.writeln('<h2${_textAttrs(block)}>${_inlineHtml(block.text)}</h2>');
           break;
         case BlockType.heading3:
-          body.writeln('<h3>${_inlineHtml(block.text)}</h3>');
+          body.writeln('<h3${_textAttrs(block)}>${_inlineHtml(block.text)}</h3>');
           break;
         case BlockType.bulletList:
-          body.writeln('<ul><li>${_inlineHtml(block.text)}</li></ul>');
+          body.writeln(
+            '<ul${_textAttrs(block)}><li>${_inlineHtml(block.text)}</li></ul>',
+          );
           break;
         case BlockType.numberedList:
-          body.writeln('<ol><li>${_inlineHtml(block.text)}</li></ol>');
+          body.writeln(
+            '<ol${_textAttrs(block)}><li>${_inlineHtml(block.text)}</li></ol>',
+          );
           break;
         case BlockType.quote:
-          body.writeln('<blockquote>${_inlineHtml(block.text)}</blockquote>');
+          body.writeln(
+            '<blockquote${_textAttrs(block)}>${_inlineHtml(block.text)}</blockquote>',
+          );
           break;
         case BlockType.divider:
           body.writeln('<hr>');

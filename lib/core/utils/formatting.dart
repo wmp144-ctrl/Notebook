@@ -99,3 +99,35 @@ String truncate(String text, int maxLength) {
   if (text.length <= maxLength) return text;
   return '${text.substring(0, maxLength)}…';
 }
+
+/// Base writing direction of a line, read from its letters.
+enum TextFlow { rtl, ltr }
+
+/// Picks the base direction from the first letter of [text].
+///
+/// Persian and Arabic letters mean right-to-left, Latin letters mean
+/// left-to-right. Digits, spaces and punctuation are skipped, so a line that
+/// starts with a number still follows the language of its first word. This
+/// keeps mixed Persian/English lines in the order the writer expects.
+TextFlow textFlowFor(String text) {
+  for (final int rune in text.runes) {
+    if (_isPersianLetter(rune)) return TextFlow.rtl;
+    if (_isLatinLetter(rune)) return TextFlow.ltr;
+  }
+  return TextFlow.rtl;
+}
+
+bool _isPersianLetter(int rune) =>
+    (rune >= 0x0590 && rune <= 0x05FF) ||
+    (rune >= 0x0600 && rune <= 0x06FF) ||
+    (rune >= 0x0750 && rune <= 0x077F) ||
+    (rune >= 0x08A0 && rune <= 0x08FF) ||
+    (rune >= 0xFB50 && rune <= 0xFDFF) ||
+    (rune >= 0xFE70 && rune <= 0xFEFF);
+
+bool _isLatinLetter(int rune) =>
+    (rune >= 0x41 && rune <= 0x5A) ||
+    (rune >= 0x61 && rune <= 0x7A) ||
+    (rune >= 0x00C0 && rune <= 0x024F) ||
+    (rune >= 0x0370 && rune <= 0x03FF) ||
+    (rune >= 0x0400 && rune <= 0x04FF);

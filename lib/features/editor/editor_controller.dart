@@ -283,6 +283,13 @@ class EditorController extends ChangeNotifier {
     _afterChange();
   }
 
+  /// Sets the text alignment of a text block; null means automatic.
+  void setTextAlign(String blockId, String? align) {
+    final NoteBlock? block = blockById(blockId);
+    if (block == null || !block.isTextual) return;
+    setBlockMeta(blockId, 'align', align);
+  }
+
   void setBlockMeta(String blockId, String key, Object? value) {
     final int index = indexOfBlock(blockId);
     if (index < 0) return;

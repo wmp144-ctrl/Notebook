@@ -252,6 +252,40 @@ class EditorToolbar extends StatelessWidget {
               ),
               const _Separator(),
               _ToolbarButton(
+                icon: Icons.format_align_right_rounded,
+                tooltip: 'راست‌چین',
+                active: block?.align == 'right',
+                onPressed: textual
+                    ? () => controller.setTextAlign(
+                          activeBlockId!,
+                          block?.align == 'right' ? null : 'right',
+                        )
+                    : null,
+              ),
+              _ToolbarButton(
+                icon: Icons.format_align_center_rounded,
+                tooltip: 'وسط‌چین',
+                active: block?.align == 'center',
+                onPressed: textual
+                    ? () => controller.setTextAlign(
+                          activeBlockId!,
+                          block?.align == 'center' ? null : 'center',
+                        )
+                    : null,
+              ),
+              _ToolbarButton(
+                icon: Icons.format_align_left_rounded,
+                tooltip: 'چپ‌چین',
+                active: block?.align == 'left',
+                onPressed: textual
+                    ? () => controller.setTextAlign(
+                          activeBlockId!,
+                          block?.align == 'left' ? null : 'left',
+                        )
+                    : null,
+              ),
+              const _Separator(),
+              _ToolbarButton(
                 icon: Icons.format_color_text_rounded,
                 tooltip: 'رنگ متن',
                 onPressed: textual && _hasTextSelection

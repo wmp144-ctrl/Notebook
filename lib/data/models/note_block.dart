@@ -39,6 +39,10 @@ enum BlockType {
   bool get isList =>
       this == BlockType.bulletList || this == BlockType.numberedList;
 
+  /// Type of the block that Enter adds after a block of this type: list rows
+  /// stay in their list, every other text block continues as a paragraph.
+  BlockType get continuation => isList ? this : BlockType.paragraph;
+
   String get label {
     switch (this) {
       case BlockType.paragraph:
@@ -120,6 +124,15 @@ class NoteBlock {
   String? get altText {
     final Object? value = meta['alt'];
     return value is String && value.isNotEmpty ? value : null;
+  }
+
+  /// Text alignment of a text block: `left`, `center`, `right`, or null for
+  /// automatic (the start side of the text's own language).
+  String? get align {
+    final Object? value = meta['align'];
+    return value == 'left' || value == 'center' || value == 'right'
+        ? value as String
+        : null;
   }
 
   NoteBlock copyWith({

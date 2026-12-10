@@ -204,8 +204,10 @@ void main() {
 
     final File html = await sourceTransfer.exportNoteAsHtml(note.id);
     final String htmlContent = await html.readAsString();
-    expect(htmlContent, contains('<h1>سرتیتر</h1>'));
+    // Text blocks carry dir="auto" so mixed Persian/English keeps its order.
+    expect(htmlContent, contains('<h1 dir="auto">سرتیتر</h1>'));
     expect(htmlContent, contains('&lt;خاص&gt;'));
+    expect(htmlContent, contains('<p dir="auto">'));
     expect(htmlContent, contains('dir="rtl"'));
 
     final File jsonFile = await sourceTransfer.exportNoteAsJson(note.id);

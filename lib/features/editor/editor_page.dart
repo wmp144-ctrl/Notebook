@@ -981,14 +981,22 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             controller.updateBlockText(block.id, head);
             final int currentIndex = controller.indexOfBlock(block.id);
             final String? newId = controller.insertBlock(
-              BlockType.paragraph,
+              block.type.continuation,
               index: currentIndex + 1,
             );
             if (newId != null) controller.updateBlockText(newId, tail);
           },
           onEnter: () {
+            if (block.type.isList && block.text.isEmpty) {
+              // Enter on an empty list row leaves the list.
+              controller.setBlockType(block.id, BlockType.paragraph);
+              return;
+            }
             final int currentIndex = controller.indexOfBlock(block.id);
-            controller.insertBlock(BlockType.paragraph, index: currentIndex + 1);
+            controller.insertBlock(
+              block.type.continuation,
+              index: currentIndex + 1,
+            );
           },
           onEmptyBackspace: () {
             // Empty text block: turn a styled block back into a paragraph
