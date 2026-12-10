@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/app_widgets.dart';
 import '../../core/utils/formatting.dart';
 import '../../data/models/folder.dart';
 import '../../data/models/note.dart';
@@ -38,7 +39,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   Timer? _searchDebounce;
   String? _openNoteId;
   double _sidebarWidth = 252;
-  double _listWidth = 420;
+  double _listWidth = 460;
 
   bool get _selectionMode => _selection.isNotEmpty;
 
@@ -497,6 +498,14 @@ class _HomePageState extends ConsumerState<HomePage> {
         ref.read(homeQueryProvider.notifier).setFavoritesOnly(true);
         if (closeAfter) Navigator.of(context).pop();
       },
+      onSelectPinned: () {
+        ref.read(homeQueryProvider.notifier).setPinnedOnly(true);
+        if (closeAfter) Navigator.of(context).pop();
+      },
+      onCreateNote: () {
+        if (closeAfter) Navigator.of(context).pop();
+        unawaited(_createNote());
+      },
       onSelectFolder: (String? folderId) {
         ref.read(homeQueryProvider.notifier).setFolder(folderId);
         if (closeAfter) Navigator.of(context).pop();
@@ -552,23 +561,42 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           ],
         ),
-        Positioned(
-          bottom: 22,
-          left: 22,
-          child: FloatingActionButton.extended(
-            onPressed: _createNote,
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('یادداشت جدید'),
+        // The sidebar owns the create button on wide windows, so the floating
+        // button only appears when that sidebar is hidden.
+        if (!showSidebar)
+          Positioned(
+            bottom: 20,
+            left: 20,
+            child: FloatingActionButton.extended(
+              onPressed: _createNote,
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: Colors.white,
+              elevation: 3,
+              extendedPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+              ),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('یادداشت جدید'),
+            ),
           ),
-        ),
       ],
     );
   }
 
+  /// One short line under the title: count plus the active filter.
+  String _paneSubtitle(NoteQuery query, int count) {
+    if (query.onlyPinned) return '${faNumber(count)} یادداشت سنجاق‌شده';
+    if (query.onlyFavorites) return '${faNumber(count)} یادداشت مورد علاقه';
+    if (query.tagId != null) return '${faNumber(count)} یادداشت با این برچسب';
+    if (query.folderId != null) return '${faNumber(count)} یادداشت در این پوشه';
+    return '${faNumber(count)} یادداشت • همه‌چیز روی همین دستگاه';
+  }
+
   /// Heading shown above the note list for the active filter.
   String _paneTitle(NoteQuery query) {
+    if (query.onlyPinned) return 'سنجاق‌شده‌ها';
     if (query.onlyFavorites) return 'علاقه‌مندی‌ها';
     if (query.onlyTrash) return 'سطل زباله';
     if (query.tagId != null) return 'یادداشت‌های برچسب‌دار';
@@ -593,160 +621,157 @@ class _HomePageState extends ConsumerState<HomePage> {
     bool showSidebar,
   ) {
     final ThemeData theme = Theme.of(context);
+
+    final Widget titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          _paneTitle(query),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          _paneSubtitle(query, notes.length),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall,
+        ),
+      ],
+    );
+
+    final Widget searchField = TextField(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      onChanged: _setSearch,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: 'جست‌وجو در یادداشت‌ها…',
+        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        fillColor: theme.colorScheme.surfaceContainerHighest,
+        suffixIcon: _searchController.text.isEmpty
+            ? null
+            : IconButton(
+                onPressed: () {
+                  _searchController.clear();
+                  ref.read(homeQueryProvider.notifier).setSearch('');
+                },
+                icon: const Icon(Icons.close_rounded, size: 18),
+                tooltip: 'پاک‌کردن جست‌وجو',
+              ),
+      ),
+    );
+
+    final Widget sortButton = PopupMenuButton<NoteSort>(
+      tooltip: 'مرتب‌سازی',
+      icon: const Icon(Icons.sort_rounded),
+      onSelected: (NoteSort sort) {
+        ref.read(homeQueryProvider.notifier).setSort(sort);
+        ref.read(settingsControllerProvider.notifier).setSort(sort);
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<NoteSort>>[
+        for (final NoteSort sort in NoteSort.values)
+          CheckedPopupMenuItem<NoteSort>(
+            value: sort,
+            checked: query.sort == sort,
+            child: Text(sort.label),
+          ),
+      ],
+    );
+
+    final Widget viewButton = IconButton(
+      onPressed: () {
+        final HomeViewMode next = settings.viewMode == HomeViewMode.grid
+            ? HomeViewMode.list
+            : HomeViewMode.grid;
+        ref.read(settingsControllerProvider.notifier).setViewMode(next);
+      },
+      icon: Icon(
+        settings.viewMode == HomeViewMode.grid
+            ? Icons.view_list_rounded
+            : Icons.grid_view_rounded,
+      ),
+      tooltip: settings.viewMode == HomeViewMode.grid
+          ? 'نمایش فهرستی'
+          : 'نمایش شبکه‌ای',
+    );
+
+    final List<Widget> selectionActions = <Widget>[
+      IconButton(
+        onPressed: () => _selectAll(notes),
+        icon: const Icon(Icons.done_all_rounded),
+        tooltip: 'انتخاب همه',
+      ),
+      Expanded(
+        child: Text(
+          '${faNumber(_selection.length)} انتخاب‌شده',
+          style: theme.textTheme.titleMedium,
+        ),
+      ),
+      IconButton(
+        onPressed: _favoriteSelected,
+        icon: const Icon(Icons.star_outline_rounded),
+        tooltip: 'افزودن به علاقه‌مندی',
+      ),
+      IconButton(
+        onPressed: _moveSelected,
+        icon: const Icon(Icons.drive_file_move_outline),
+        tooltip: 'انتقال به پوشه',
+      ),
+      IconButton(
+        onPressed: _exportSelected,
+        icon: const Icon(Icons.ios_share_rounded),
+        tooltip: 'خروجی',
+      ),
+      IconButton(
+        onPressed: () => _deleteNotes(_selection.toList()),
+        icon: const Icon(Icons.delete_outline_rounded),
+        tooltip: 'سطل زباله',
+      ),
+      IconButton(
+        onPressed: _clearSelection,
+        icon: const Icon(Icons.close_rounded),
+        tooltip: 'پایان انتخاب',
+      ),
+    ];
+
+    // Title first, then the search on its own line: the heading never gets
+    // squeezed, whatever the pane width is.
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         border: Border(
           bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
-      child: Row(
-        children: <Widget>[
-          if (!_selectionMode)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 4, right: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+      child: _selectionMode
+          ? Row(children: selectionActions)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
                   children: <Widget>[
-                    Text(
-                      _paneTitle(query),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.headlineSmall,
-                    ),
-                    Text(
-                      '${faNumber(notes.length)} یادداشت',
-                      style: theme.textTheme.labelSmall,
-                    ),
+                    if (!showSidebar)
+                      IconButton(
+                        onPressed: () =>
+                            _scaffoldKey.currentState?.openDrawer(),
+                        icon: const Icon(Icons.menu_rounded),
+                        tooltip: 'پوشه‌ها و برچسب‌ها',
+                      ),
+                    Expanded(child: titleBlock),
+                    sortButton,
+                    viewButton,
                   ],
                 ),
-              ),
-            ),
-          if (!showSidebar)
-            IconButton(
-              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-              icon: const Icon(Icons.menu_rounded),
-              tooltip: 'پوشه‌ها و برچسب‌ها',
-            ),
-          if (_selectionMode) ...<Widget>[
-            IconButton(
-              onPressed: () => _selectAll(notes),
-              icon: const Icon(Icons.done_all_rounded),
-              tooltip: 'انتخاب همه',
-            ),
-            Expanded(
-              child: Text(
-                '${faNumber(_selection.length)} انتخاب‌شده',
-                style: theme.textTheme.titleSmall,
-              ),
-            ),
-            IconButton(
-              onPressed: _favoriteSelected,
-              icon: const Icon(Icons.star_outline_rounded),
-              tooltip: 'افزودن به علاقه‌مندی',
-            ),
-            IconButton(
-              onPressed: _moveSelected,
-              icon: const Icon(Icons.drive_file_move_outline),
-              tooltip: 'انتقال به پوشه',
-            ),
-            IconButton(
-              onPressed: _exportSelected,
-              icon: const Icon(Icons.ios_share_rounded),
-              tooltip: 'خروجی',
-            ),
-            IconButton(
-              onPressed: () => _deleteNotes(_selection.toList()),
-              icon: const Icon(Icons.delete_outline_rounded),
-              tooltip: 'سطل زباله',
-            ),
-            IconButton(
-              onPressed: _clearSelection,
-              icon: const Icon(Icons.close_rounded),
-              tooltip: 'پایان انتخاب',
-            ),
-          ] else ...<Widget>[
-            Expanded(
-              flex: 3,
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 340),
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: _searchFocus,
-                    onChanged: _setSearch,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: 'جست‌وجو در یادداشت‌ها…',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      isDense: true,
-                      fillColor: theme.colorScheme.surfaceContainerHighest,
-                      suffixIcon: _searchController.text.isEmpty
-                          ? null
-                          : IconButton(
-                              onPressed: () {
-                                _searchController.clear();
-                                ref
-                                    .read(homeQueryProvider.notifier)
-                                    .setSearch('');
-                              },
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              tooltip: 'پاک‌کردن جست‌وجو',
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            PopupMenuButton<NoteSort>(
-              tooltip: 'مرتب‌سازی',
-              icon: const Icon(Icons.sort_rounded),
-              onSelected: (NoteSort sort) {
-                ref.read(homeQueryProvider.notifier).setSort(sort);
-                ref.read(settingsControllerProvider.notifier).setSort(sort);
-              },
-              itemBuilder: (BuildContext context) => <PopupMenuEntry<NoteSort>>[
-                for (final NoteSort sort in NoteSort.values)
-                  CheckedPopupMenuItem<NoteSort>(
-                    value: sort,
-                    checked: query.sort == sort,
-                    child: Text(sort.label),
-                  ),
+                const SizedBox(height: 10),
+                searchField,
               ],
             ),
-            IconButton(
-              onPressed: () {
-                final HomeViewMode next = settings.viewMode == HomeViewMode.grid
-                    ? HomeViewMode.list
-                    : HomeViewMode.grid;
-                ref.read(settingsControllerProvider.notifier).setViewMode(next);
-              },
-              icon: Icon(
-                settings.viewMode == HomeViewMode.grid
-                    ? Icons.view_list_rounded
-                    : Icons.grid_view_rounded,
-              ),
-              tooltip: settings.viewMode == HomeViewMode.grid
-                  ? 'نمایش فهرستی'
-                  : 'نمایش شبکه‌ای',
-            ),
-            if (MediaQuery.sizeOf(context).width > 640)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: FilledButton.icon(
-                  onPressed: _createNote,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('یادداشت'),
-                ),
-              ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -784,6 +809,12 @@ class _HomePageState extends ConsumerState<HomePage> {
               label: 'علاقه‌مندی‌ها',
               onRemove: () =>
                   ref.read(homeQueryProvider.notifier).setFavoritesOnly(false),
+            ),
+          if (query.onlyPinned)
+            _FilterChip(
+              label: 'سنجاق‌شده‌ها',
+              onRemove: () =>
+                  ref.read(homeQueryProvider.notifier).setPinnedOnly(false),
             ),
           if (folderName != null)
             _FilterChip(
@@ -833,7 +864,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                         ? <Color>[AppPalette.white, AppPalette.lavender]
                         : <Color>[
                             AppPalette.darkSurface,
-                            AppPalette.darkSurfaceHigh,
+                            AppPalette.darkSurfaceMuted,
                           ],
                   ),
                   borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
@@ -925,33 +956,41 @@ class _HomePageState extends ConsumerState<HomePage> {
       );
     }
 
+    // A wrapping board instead of a fixed-height grid: every card takes the
+    // height its own content needs, so nothing is squeezed or cut off.
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final int columns = (constraints.maxWidth / 290).floor().clamp(1, 6);
-        return GridView.builder(
+        const double gap = 14;
+        final double available = constraints.maxWidth - 24;
+        final int columns =
+            ((available + gap) / (276 + gap)).floor().clamp(1, 6);
+        final double itemWidth =
+            ((available - gap * (columns - 1)) / columns).clamp(160.0, 340.0);
+        return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 120),
-          itemCount: notes.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisExtent: 236,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 120),
+          child: Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: <Widget>[
+              for (final Note note in notes)
+                SizedBox(
+                  width: itemWidth,
+                  child: NoteCard(
+                    key: ValueKey<String>(note.id),
+                    note: note,
+                    selected: _selection.contains(note.id),
+                    selectionMode: _selectionMode,
+                    listMode: false,
+                    coverPath: coverFor(note),
+                    onTap: () => _openNote(note),
+                    onLongPress: () => _toggleSelection(note.id),
+                    onAction: (NoteCardAction action) =>
+                        _handleCardAction(note, action),
+                  ),
+                ),
+            ],
           ),
-          itemBuilder: (BuildContext context, int index) {
-            final Note note = notes[index];
-            return NoteCard(
-              key: ValueKey<String>(note.id),
-              note: note,
-              selected: _selection.contains(note.id),
-              selectionMode: _selectionMode,
-              listMode: false,
-              coverPath: coverFor(note),
-              onTap: () => _openNote(note),
-              onLongPress: () => _toggleSelection(note.id),
-              onAction: (NoteCardAction action) => _handleCardAction(note, action),
-            );
-          },
         );
       },
     );
@@ -964,26 +1003,32 @@ class _HomePageState extends ConsumerState<HomePage> {
       return Container(
         color: theme.scaffoldBackgroundColor,
         alignment: Alignment.center,
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.auto_stories_outlined,
-              size: 48,
-              color: theme.colorScheme.primary.withOpacity(0.4),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'یک یادداشت را انتخاب کنید',
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'یا با Ctrl+N یادداشت تازه‌ای بسازید.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
+        padding: const EdgeInsets.all(AppTheme.space24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              AppIconChip(
+                icon: Icons.auto_stories_outlined,
+                size: 62,
+                tint: theme.colorScheme.primaryContainer,
+                foreground: theme.colorScheme.onPrimaryContainer,
+              ),
+              const SizedBox(height: AppTheme.space16),
+              Text(
+                'یک یادداشت را انتخاب کنید',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: AppTheme.space4),
+              Text(
+                'متن، تصویر، ویدئو و صدا را کنار هم بنویسید. با Ctrl+N یادداشت تازه بسازید.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
         ),
       );
     }

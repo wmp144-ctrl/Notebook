@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_palette.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_widgets.dart';
 import '../../../core/utils/formatting.dart';
 import '../../../data/models/folder.dart';
 import '../../../data/models/note.dart';
@@ -19,8 +21,10 @@ class HomeSidebar extends ConsumerWidget {
     required this.query,
     required this.onSelectAll,
     required this.onSelectFavorites,
+    required this.onSelectPinned,
     required this.onSelectFolder,
     required this.onSelectTag,
+    required this.onCreateNote,
     required this.onOpenTrash,
     required this.onOpenSettings,
   });
@@ -28,8 +32,10 @@ class HomeSidebar extends ConsumerWidget {
   final NoteQuery query;
   final VoidCallback onSelectAll;
   final VoidCallback onSelectFavorites;
+  final VoidCallback onSelectPinned;
   final ValueChanged<String?> onSelectFolder;
   final ValueChanged<String?> onSelectTag;
+  final VoidCallback onCreateNote;
   final VoidCallback onOpenTrash;
   final VoidCallback onOpenSettings;
 
@@ -53,50 +59,74 @@ class HomeSidebar extends ConsumerWidget {
     );
 
     return Container(
-      color: theme.colorScheme.surface,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: BorderDirectional(
+          end: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 14),
+            padding: const EdgeInsetsDirectional.fromSTEB(18, 22, 18, 16),
             child: Row(
               children: <Widget>[
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primary,
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
                     Icons.auto_stories_rounded,
-                    size: 19,
+                    size: 20,
                     color: Colors.white,
                   ),
                 ),
                 const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text('یادداشت', style: theme.textTheme.titleLarge),
-                    Text(
-                      'آفلاین • محلی',
-                      style: theme.textTheme.labelSmall,
-                    ),
-                  ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text('Notebook', style: theme.textTheme.titleLarge),
+                      Text(
+                        'یادداشت آفلاین شما',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: FilledButton.icon(
+              onPressed: onCreateNote,
+              icon: const Icon(Icons.add_rounded, size: 19),
+              label: const Text('یادداشت جدید'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                alignment: AlignmentDirectional.centerStart,
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+              ),
+            ),
+          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
               children: <Widget>[
                 _SidebarTile(
                   icon: Icons.grid_view_rounded,
                   label: 'همه یادداشت‌ها',
                   count: noteCount,
                   selected: !query.onlyFavorites &&
+                      !query.onlyPinned &&
                       query.folderId == null &&
                       query.tagId == null &&
                       !query.onlyTrash,
@@ -110,9 +140,16 @@ class HomeSidebar extends ConsumerWidget {
                   onTap: onSelectFavorites,
                   iconColor: AppPalette.peachAccent,
                 ),
-                const SizedBox(height: 14),
-                _SectionHeader(
-                  title: 'پوشه‌ها',
+                _SidebarTile(
+                  icon: Icons.push_pin_rounded,
+                  label: 'سنجاق‌شده‌ها',
+                  selected: query.onlyPinned,
+                  onTap: onSelectPinned,
+                  iconColor: AppPalette.blueAccent,
+                ),
+                const SizedBox(height: 10),
+                AppSectionLabel(
+                  label: 'پوشه‌ها',
                   actionTooltip: 'پوشه جدید',
                   onAction: () => _createFolder(context, ref),
                 ),
@@ -148,9 +185,9 @@ class HomeSidebar extends ConsumerWidget {
                     child: LinearProgressIndicator(minHeight: 2),
                   ),
                 ),
-                const SizedBox(height: 14),
-                _SectionHeader(
-                  title: 'برچسب‌ها',
+                const SizedBox(height: 10),
+                AppSectionLabel(
+                  label: 'برچسب‌ها',
                   actionTooltip: 'برچسب جدید',
                   onAction: () => _createTag(context, ref),
                 ),
@@ -196,7 +233,7 @@ class HomeSidebar extends ConsumerWidget {
           ),
           Divider(color: theme.colorScheme.outlineVariant, height: 1),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Column(
               children: <Widget>[
                 _SidebarTile(
@@ -383,46 +420,61 @@ class _SidebarTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final Color foreground = selected
+        ? theme.colorScheme.onPrimaryContainer
+        : theme.colorScheme.onSurface;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Material(
-        color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(
-              children: <Widget>[
-                Icon(
-                  icon,
-                  size: 18,
-                  color: iconColor ??
-                      (selected
-                          ? theme.colorScheme.onPrimaryContainer
-                          : theme.colorScheme.onSurfaceVariant),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: selected
-                          ? theme.colorScheme.onPrimaryContainer
-                          : theme.colorScheme.onSurface,
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.colorScheme.primaryContainer
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: iconColor ??
+                        (selected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w400,
+                        color: foreground,
+                      ),
                     ),
                   ),
-                ),
-                if (count != null && count! > 0)
-                  Text(
-                    faNumber(count!),
-                    style: theme.textTheme.labelSmall,
-                  ),
-              ],
+                  if (count != null && count! > 0)
+                    Text(
+                      faNumber(count!),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: selected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -470,44 +522,5 @@ class _FolderTile extends StatelessWidget {
         .withLightness((hsl.lightness * 0.7).clamp(0.35, 0.6))
         .withSaturation((hsl.saturation + 0.1).clamp(0.0, 1.0))
         .toColor();
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    required this.actionTooltip,
-    required this.onAction,
-  });
-
-  final String title;
-  final String actionTooltip;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 6, 4, 4),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              title,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          IconButton(
-            onPressed: onAction,
-            tooltip: actionTooltip,
-            iconSize: 16,
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.add_rounded),
-          ),
-        ],
-      ),
-    );
   }
 }

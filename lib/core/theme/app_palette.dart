@@ -2,59 +2,73 @@ import 'package:flutter/material.dart';
 
 /// Central colour definitions for the app.
 ///
-/// The palette is intentionally small and calm: soft pastel surfaces for
-/// backgrounds and cards, one saturated accent for actions, and clearly
-/// separated ink colours for text.
+/// One calm pastel palette is shared by every screen: a light, quiet
+/// background, white cards, a single violet accent for actions, and clearly
+/// separated ink colours for text. Nothing saturated is used for decoration.
 abstract final class AppPalette {
-  // Pastel surface palette (from the design brief).
-  static const Color lavender = Color(0xFFF7F5FF);
-  static const Color mint = Color(0xFFE8F4EE);
-  static const Color peach = Color(0xFFFFF0E7);
+  // ------------------------------------------------------------ light theme
+  static const Color background = Color(0xFFF8F8FC);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceMuted = Color(0xFFF4F4FA);
+  static const Color lavender = Color(0xFFF0EDFF);
+  static const Color mint = Color(0xFFE9F5EF);
+  static const Color peach = Color(0xFFFFF0E8);
   static const Color blue = Color(0xFFEAF1FC);
-  static const Color cream = Color(0xFFFFF6D9);
-  static const Color white = Color(0xFFFFFFFF);
+  static const Color cream = Color(0xFFFFF7E5);
 
-  // Accents.
-  static const Color violet = Color(0xFF7B6BD9);
-  static const Color violetDeep = Color(0xFF5B4BC4);
-  static const Color mintAccent = Color(0xFF4FA98B);
-  static const Color peachAccent = Color(0xFFE08A62);
-  static const Color blueAccent = Color(0xFF5686C9);
-  static const Color danger = Color(0xFFD9645C);
+  static const Color primary = Color(0xFF8275CF);
+  static const Color primaryDeep = Color(0xFF6558B8);
 
-  // Ink.
-  static const Color ink = Color(0xFF26253A);
-  static const Color inkSoft = Color(0xFF55526B);
-  static const Color inkMuted = Color(0xFF8A87A0);
-  static const Color hairline = Color(0xFFEDEBF5);
+  static const Color ink = Color(0xFF29283A);
+  static const Color inkSoft = Color(0xFF5A5971);
+  static const Color inkMuted = Color(0xFF88889B);
+  static const Color border = Color(0xFFECECF2);
 
-  // Dark surfaces.
-  static const Color darkBackground = Color(0xFF14131C);
-  static const Color darkSurface = Color(0xFF1D1C28);
-  static const Color darkSurfaceHigh = Color(0xFF262537);
-  static const Color darkHairline = Color(0xFF333146);
-  static const Color darkInk = Color(0xFFF2F1F8);
-  static const Color darkInkSoft = Color(0xFFB9B6CC);
+  // ------------------------------------------------------------- dark theme
+  static const Color darkBackground = Color(0xFF141420);
+  static const Color darkSurface = Color(0xFF1C1B29);
+  static const Color darkSurfaceMuted = Color(0xFF232233);
+  static const Color darkBorder = Color(0xFF302E42);
+  static const Color darkInk = Color(0xFFF1F0F7);
+  static const Color darkInkSoft = Color(0xFFB4B2C6);
+  static const Color darkInkMuted = Color(0xFF8B899D);
+
+  // --------------------------------------------------------------- accents
+  static const Color violet = primary;
+  static const Color violetDeep = primaryDeep;
+  static const Color white = surface;
+  static const Color mintAccent = Color(0xFF5AA78D);
+  static const Color peachAccent = Color(0xFFE1936B);
+  static const Color blueAccent = Color(0xFF5B87C7);
+  static const Color danger = Color(0xFFD4695F);
+  static const Color hairline = border;
 
   /// Pastel colours a user can pick for a note card (ARGB values).
   static const List<int> noteColors = <int>[
-    0xFFF7F5FF, // lavender
-    0xFFE8F4EE, // mint
-    0xFFFFF0E7, // peach
+    0xFFF0EDFF, // lavender
+    0xFFE9F5EF, // mint
+    0xFFFFF0E8, // peach
     0xFFEAF1FC, // blue
-    0xFFFFF6D9, // cream
+    0xFFFFF7E5, // cream
     0xFFFFFFFF, // white
     0xFFFDEFF4, // blush
-    0xFFF0F0F5, // stone
+    0xFFF2F2F8, // stone
+  ];
+
+  /// A very light pastel rotation, used by icons and empty states.
+  static const List<int> pastels = <int>[
+    0xFFF0EDFF,
+    0xFFE9F5EF,
+    0xFFFFF0E8,
+    0xFFEAF1FC,
+    0xFFFFF7E5,
   ];
 
   static Color noteColor(int argb, Brightness brightness) {
     if (brightness == Brightness.light) return Color(argb);
-    // Dark mode: keep the hue but darken strongly so cards never glare.
+    // Dark mode: keep a hint of the hue, on one calm dark level, so cards never
+    // glare and never turn muddy.
     final HSLColor hsl = HSLColor.fromColor(Color(argb));
-    return hsl
-        .withLightness((hsl.lightness * 0.18) + 0.10)
-        .withSaturation(hsl.saturation * 0.55)
-        .toColor();
+    return hsl.withLightness(0.17).withSaturation(0.22).toColor();
   }
 }

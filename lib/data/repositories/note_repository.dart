@@ -67,6 +67,7 @@ class NoteRepository {
 
     where.add(query.onlyTrash ? 'n.deleted_at IS NOT NULL' : 'n.deleted_at IS NULL');
     if (query.onlyFavorites) where.add('n.is_favorite = 1');
+    if (query.onlyPinned) where.add('n.is_pinned = 1');
     if (query.folderId != null) {
       where.add('n.folder_id = ?');
       args.add(query.folderId);

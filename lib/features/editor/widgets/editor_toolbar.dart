@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart' hide RichText;
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../data/models/note_block.dart';
 import '../../../data/models/rich_text.dart';
 import '../editor_controller.dart';
@@ -121,15 +120,17 @@ class EditorToolbar extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
-        border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 52,
+          height: 56,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
             children: <Widget>[
               _ToolbarButton(
                 icon: Icons.add_rounded,
@@ -412,14 +413,14 @@ class _ToolbarButton extends StatelessWidget {
               : active
                   ? theme.colorScheme.primaryContainer
                   : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+          borderRadius: BorderRadius.circular(10),
           child: InkWell(
-            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+            borderRadius: BorderRadius.circular(10),
             onTap: onPressed,
             child: SizedBox(
-              width: 38,
-              height: 38,
-              child: Icon(icon, size: 20, color: foreground),
+              width: 36,
+              height: 36,
+              child: Icon(icon, size: 19, color: foreground),
             ),
           ),
         ),

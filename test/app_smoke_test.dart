@@ -67,6 +67,36 @@ void main() {
     expect(find.text('یادداشت جدید'), findsWidgets);
   });
 
+  for (final Size size in <Size>[
+    const Size(1366, 768),
+    const Size(1920, 1080),
+    const Size(390, 780),
+  ]) {
+    testWidgets('home and editor fit a ${size.width.toInt()}x${size.height.toInt()} window',
+        (WidgetTester tester) async {
+      // MediaQuery reads the view, so the view (not only the surface) must be
+      // resized for the responsive branches to be exercised.
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final List<Override>? overrides =
+          await tester.runAsync(() => prepare(tester));
+
+      await tester.pumpWidget(
+        ProviderScope(overrides: overrides!, child: const NotebookApp()),
+      );
+      await settle(tester);
+      expect(find.byType(HomePage), findsOneWidget);
+
+      await tester.tap(find.text('یادداشت جدید').first);
+      await settle(tester, rounds: 60);
+
+      // The editor opened without an overflow or layout error.
+      expect(find.text('عنوان یادداشت'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('creating a note opens the block editor', (
     WidgetTester tester,
   ) async {

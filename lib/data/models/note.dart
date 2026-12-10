@@ -49,6 +49,7 @@ class NoteQuery {
     this.folderId,
     this.tagId,
     this.onlyFavorites = false,
+    this.onlyPinned = false,
     this.onlyTrash = false,
     this.search = '',
     this.sort = NoteSort.updatedDesc,
@@ -57,6 +58,7 @@ class NoteQuery {
   final String? folderId;
   final String? tagId;
   final bool onlyFavorites;
+  final bool onlyPinned;
   final bool onlyTrash;
   final String search;
   final NoteSort sort;
@@ -64,6 +66,7 @@ class NoteQuery {
   bool get isFiltering =>
       search.trim().isNotEmpty ||
       onlyFavorites ||
+      onlyPinned ||
       folderId != null ||
       tagId != null;
 
@@ -71,6 +74,7 @@ class NoteQuery {
     Object? folderId = _unset,
     Object? tagId = _unset,
     bool? onlyFavorites,
+    bool? onlyPinned,
     bool? onlyTrash,
     String? search,
     NoteSort? sort,
@@ -79,6 +83,7 @@ class NoteQuery {
       folderId: identical(folderId, _unset) ? this.folderId : folderId as String?,
       tagId: identical(tagId, _unset) ? this.tagId : tagId as String?,
       onlyFavorites: onlyFavorites ?? this.onlyFavorites,
+      onlyPinned: onlyPinned ?? this.onlyPinned,
       onlyTrash: onlyTrash ?? this.onlyTrash,
       search: search ?? this.search,
       sort: sort ?? this.sort,
@@ -91,6 +96,7 @@ class NoteQuery {
       other.folderId == folderId &&
       other.tagId == tagId &&
       other.onlyFavorites == onlyFavorites &&
+      other.onlyPinned == onlyPinned &&
       other.onlyTrash == onlyTrash &&
       other.search.trim() == search.trim() &&
       other.sort == sort;
@@ -100,6 +106,7 @@ class NoteQuery {
         folderId,
         tagId,
         onlyFavorites,
+        onlyPinned,
         onlyTrash,
         search.trim(),
         sort,

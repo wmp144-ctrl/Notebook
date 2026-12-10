@@ -12,20 +12,40 @@ class HomeFilterController extends StateNotifier<NoteQuery> {
 
   void setSearch(String value) => state = state.copyWith(search: value);
 
-  void setFolder(String? folderId) =>
-      state = state.copyWith(folderId: folderId, onlyFavorites: false, onlyTrash: false);
+  void setFolder(String? folderId) => state = state.copyWith(
+        folderId: folderId,
+        onlyFavorites: false,
+        onlyPinned: false,
+        onlyTrash: false,
+      );
 
-  void setTag(String? tagId) =>
-      state = state.copyWith(tagId: tagId, onlyFavorites: false, onlyTrash: false);
+  void setTag(String? tagId) => state = state.copyWith(
+        tagId: tagId,
+        onlyFavorites: false,
+        onlyPinned: false,
+        onlyTrash: false,
+      );
 
-  void setFavoritesOnly(bool value) => state =
-      state.copyWith(onlyFavorites: value, tagId: null, onlyTrash: false);
+  void setFavoritesOnly(bool value) => state = state.copyWith(
+        onlyFavorites: value,
+        onlyPinned: false,
+        tagId: null,
+        onlyTrash: false,
+      );
+
+  void setPinnedOnly(bool value) => state = state.copyWith(
+        onlyPinned: value,
+        onlyFavorites: false,
+        tagId: null,
+        onlyTrash: false,
+      );
 
   void setSort(NoteSort sort) => state = state.copyWith(sort: sort);
 
   void setTrash(bool value) => state = state.copyWith(
         onlyTrash: value,
         onlyFavorites: false,
+        onlyPinned: false,
         tagId: null,
         folderId: null,
       );

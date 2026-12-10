@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_palette.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatting.dart';
 import '../../data/media/media_store.dart';
 import '../../data/models/note.dart';
@@ -344,7 +345,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final ThemeData theme = Theme.of(context);
     final Note note = controller.note;
     return Container(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 10, 10),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         border: Border(
@@ -368,9 +369,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                   controller.displayTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
+                  style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 _SaveStatusLine(controller: controller, readOnly: _readOnly),
               ],
             ),
@@ -460,11 +461,27 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     // Long lines are hard to read: keep the writing column centred and narrow
     // on wide windows while the list still scrolls full height.
     final double width = MediaQuery.sizeOf(context).width;
+    // Wide windows get a paper-like writing sheet: white surface, soft border
+    // and a controlled column width that is comfortable to read.
+    final ThemeData theme = Theme.of(context);
     final Widget list = width > 1100
         ? Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
-              child: _buildReorderableList(context, controller),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusLarge),
+                    child: _buildReorderableList(context, controller),
+                  ),
+                ),
+              ),
             ),
           )
         : _buildReorderableList(context, controller);
@@ -569,7 +586,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           focusNode: _titleFocus,
           readOnly: _readOnly,
           showCursor: !_readOnly,
-          style: theme.textTheme.headlineMedium,
+          style: theme.textTheme.headlineLarge,
           decoration: const InputDecoration(
             filled: false,
             hintText: 'عنوان یادداشت',
