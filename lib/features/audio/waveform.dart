@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/utils/formatting.dart';
+
 /// Draws an audio waveform from its peaks (0..1 each).
 ///
 /// The bars before [progress] use [playedColor], the rest [color]. When the
@@ -18,6 +20,7 @@ class WaveformBars extends StatelessWidget {
     this.height = 34,
     this.bars = 64,
     this.seed = 7,
+    this.showHandle = false,
   });
 
   final List<double> peaks;
@@ -27,6 +30,7 @@ class WaveformBars extends StatelessWidget {
   final double height;
   final int bars;
   final int seed;
+  final bool showHandle;
 
   @override
   Widget build(BuildContext context) {
@@ -41,8 +45,155 @@ class WaveformBars extends StatelessWidget {
           playedColor: playedColor,
           bars: bars,
           seed: seed,
+          showHandle: showHandle,
         ),
       ),
+    );
+  }
+}
+
+/// A waveform the user can tap or drag to move the playback position.
+///
+/// While the finger or mouse moves, the playhead follows it and the sound is
+/// not disturbed. The seek happens once, when the gesture ends, so dragging
+/// over a long recording stays smooth.
+class WaveformScrubber extends StatefulWidget {
+  const WaveformScrubber({
+    super.key,
+    required this.peaks,
+    required this.progress,
+    required this.duration,
+    this.onSeekFraction,
+    this.color = const Color(0xFF9C93D8),
+    this.playedColor = const Color(0xFF4FA98B),
+    this.height = 44,
+    this.bars = 56,
+    this.seed = 7,
+    this.semanticLabel = 'نمودار صدا',
+  });
+
+  final List<double> peaks;
+  final double progress;
+  final Duration duration;
+  final ValueChanged<double>? onSeekFraction;
+  final Color color;
+  final Color playedColor;
+  final double height;
+  final int bars;
+  final int seed;
+  final String semanticLabel;
+
+  @override
+  State<WaveformScrubber> createState() => _WaveformScrubberState();
+}
+
+class _WaveformScrubberState extends State<WaveformScrubber> {
+  double? _dragFraction;
+
+  void _update(double fraction) {
+    final double safe = fraction.clamp(0.0, 1.0);
+    if (_dragFraction == safe) return;
+    setState(() => _dragFraction = safe);
+  }
+
+  void _commit() {
+    final double? fraction = _dragFraction;
+    if (fraction == null) return;
+    widget.onSeekFraction?.call(fraction);
+  }
+
+  void _seekTo(double dx, double width) {
+    if (width <= 0) return;
+    _update(dx / width);
+    _commit();
+    setState(() => _dragFraction = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration safeDuration = widget.duration.isNegative
+        ? Duration.zero
+        : widget.duration;
+    final bool enabled =
+        widget.onSeekFraction != null && safeDuration > Duration.zero;
+    final double progress = (_dragFraction ?? widget.progress).clamp(0.0, 1.0);
+    final Duration shown = Duration(
+      milliseconds: (safeDuration.inMilliseconds * progress).round(),
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.maxWidth;
+        return Semantics(
+          label: widget.semanticLabel,
+          value: formatDuration(shown),
+          slider: true,
+          child: MouseRegion(
+            cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: enabled
+                  ? (TapDownDetails details) =>
+                      _seekTo(details.localPosition.dx, width)
+                  : null,
+              onHorizontalDragStart: enabled
+                  ? (DragStartDetails details) =>
+                      _update(details.localPosition.dx / width)
+                  : null,
+              onHorizontalDragUpdate: enabled
+                  ? (DragUpdateDetails details) =>
+                      _update(details.localPosition.dx / width)
+                  : null,
+              onHorizontalDragEnd: enabled
+                  ? (DragEndDetails details) {
+                      _commit();
+                      setState(() => _dragFraction = null);
+                    }
+                  : null,
+              onHorizontalDragCancel: enabled
+                  ? () => setState(() => _dragFraction = null)
+                  : null,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  WaveformBars(
+                    peaks: widget.peaks,
+                    progress: progress,
+                    height: widget.height,
+                    bars: widget.bars,
+                    seed: widget.seed,
+                    color: widget.color,
+                    playedColor: widget.playedColor,
+                    showHandle: _dragFraction != null,
+                  ),
+                  if (_dragFraction != null)
+                    Align(
+                      alignment: Alignment(progress * 2 - 1, -1.6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: widget.playedColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          formatDuration(shown),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -55,6 +206,7 @@ class _WaveformPainter extends CustomPainter {
     required this.playedColor,
     required this.bars,
     required this.seed,
+    this.showHandle = false,
   });
 
   final List<double> peaks;
@@ -63,6 +215,7 @@ class _WaveformPainter extends CustomPainter {
   final Color playedColor;
   final int bars;
   final int seed;
+  final bool showHandle;
 
   List<double> get _levels {
     if (peaks.isEmpty) {
@@ -114,6 +267,18 @@ class _WaveformPainter extends CustomPainter {
           ..strokeWidth = 1,
       );
     }
+    if (showHandle) {
+      canvas.drawCircle(
+        Offset(playedX, size.height / 2),
+        5,
+        Paint()..color = playedColor,
+      );
+      canvas.drawCircle(
+        Offset(playedX, size.height / 2),
+        2,
+        Paint()..color = Colors.white,
+      );
+    }
   }
 
   @override
@@ -122,5 +287,6 @@ class _WaveformPainter extends CustomPainter {
       oldDelegate.peaks != peaks ||
       oldDelegate.color != color ||
       oldDelegate.playedColor != playedColor ||
-      oldDelegate.seed != seed;
+      oldDelegate.seed != seed ||
+      oldDelegate.showHandle != showHandle;
 }

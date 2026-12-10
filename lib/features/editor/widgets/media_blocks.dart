@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,6 +9,7 @@ import '../../../core/utils/formatting.dart';
 import '../../../data/models/note_media.dart';
 import '../../../state/app_providers.dart';
 import '../../audio/audio_hub.dart';
+import '../../audio/speed_sheet.dart';
 import '../../audio/waveform.dart';
 
 /// Image block: renders the stored file with a hard memory ceiling so a note
@@ -338,6 +338,15 @@ class _AudioBlockContentState extends ConsumerState<AudioBlockContent> {
     if (length > Duration.zero) widget.onDurationKnown?.call(length);
   }
 
+  /// Moves the playhead to [fraction] (0..1) of the file. If another block is
+  /// playing, this block starts first and then jumps.
+  Future<void> _seekFraction(AudioHub hub, double fraction) async {
+    if (!hub.isCurrent(widget.media)) {
+      await _toggle(hub);
+    }
+    await hub.seekFraction(fraction);
+  }
+
   void _reportDuration(AudioHub hub) {
     if (!hub.isCurrent(widget.media)) return;
     final Duration length = hub.duration;
@@ -384,7 +393,23 @@ class _AudioBlockContentState extends ConsumerState<AudioBlockContent> {
                 icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
                 tooltip: playing ? 'توقف' : 'پخش',
               ),
-              const SizedBox(width: 6),
+              IconButton(
+                onPressed: isCurrent
+                    ? () => hub.skip(const Duration(seconds: -10))
+                    : null,
+                icon: const Icon(Icons.replay_10_rounded),
+                tooltip: '۱۰ ثانیه عقب',
+                visualDensity: VisualDensity.compact,
+              ),
+              IconButton(
+                onPressed: isCurrent
+                    ? () => hub.skip(const Duration(seconds: 10))
+                    : null,
+                icon: const Icon(Icons.forward_10_rounded),
+                tooltip: '۱۰ ثانیه جلو',
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: 4),
               Expanded(
                 child: Text(
                   widget.title,
@@ -393,48 +418,46 @@ class _AudioBlockContentState extends ConsumerState<AudioBlockContent> {
                   style: theme.textTheme.titleSmall,
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                '${formatDuration(position)} / ${formatDuration(duration)}',
-                style: theme.textTheme.labelSmall,
-              ),
+              PlaybackSpeedButton(hub: hub),
             ],
           ),
           const SizedBox(height: 4),
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (TapDownDetails details) {
-                  if (duration.inMilliseconds <= 0) return;
-                  final double fraction =
-                      (details.localPosition.dx / constraints.maxWidth).clamp(0.0, 1.0);
-                  if (!isCurrent) {
-                    unawaited(_toggle(hub).then((_) {
-                      if (mounted) {
-                        hub.seek(Duration(
-                          milliseconds:
-                              (duration.inMilliseconds * fraction).round(),
-                        ));
-                      }
-                    }));
-                    return;
-                  }
-                  hub.seek(Duration(
-                    milliseconds: (duration.inMilliseconds * fraction).round(),
-                  ));
-                },
-                child: WaveformBars(
-                  peaks: widget.media.waveform,
-                  progress: progress,
-                  seed: widget.media.id.hashCode,
-                  height: 40,
-                  bars: 56,
-                  color: theme.colorScheme.onSurfaceVariant.withOpacity(0.28),
-                  playedColor: AppPalette.mintAccent,
+          WaveformScrubber(
+            peaks: widget.media.waveform,
+            progress: progress,
+            duration: duration,
+            seed: widget.media.id.hashCode,
+            height: 44,
+            bars: 56,
+            color: theme.colorScheme.onSurfaceVariant.withOpacity(0.28),
+            playedColor: AppPalette.mintAccent,
+            onSeekFraction: (double fraction) => _seekFraction(hub, fraction),
+            semanticLabel: 'جابه‌جایی زمان پخش',
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: <Widget>[
+              Text(
+                formatDuration(position),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
                 ),
-              );
-            },
+              ),
+              const Spacer(),
+              Text(
+                'پخش با سرعت ${formatPlaybackSpeed(hub.speed)}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                formatDuration(duration),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
           if (hub.playerError != null && isCurrent)
             Padding(

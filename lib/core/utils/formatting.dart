@@ -64,6 +64,24 @@ String formatDuration(Duration duration, {bool padHours = false}) {
   return faNumber('${padHours ? twoDigits(minutes) : minutes}:${twoDigits(seconds)}');
 }
 
+/// Playback speed limits and step: 0.5x to 3x in steps of 0.1.
+const double minPlaybackSpeed = 0.5;
+const double maxPlaybackSpeed = 3.0;
+const double playbackSpeedStep = 0.1;
+
+/// Clamps [value] to the allowed range and snaps it to a 0.1 step.
+double snapPlaybackSpeed(double value) {
+  if (value.isNaN || value.isInfinite) return 1;
+  final double clamped = value.clamp(minPlaybackSpeed, maxPlaybackSpeed);
+  return (clamped * 10).round() / 10;
+}
+
+/// `۱٫۵×` in Persian digits.
+String formatPlaybackSpeed(double speed) {
+  final String text = snapPlaybackSpeed(speed).toStringAsFixed(1);
+  return '${faNumber(text.replaceAll('.', '٫'))}×';
+}
+
 String formatFileSize(int bytes) {
   if (bytes <= 0) return '۰';
   const List<String> units = <String>['بایت', 'کیلوبایت', 'مگابایت', 'گیگابایت'];

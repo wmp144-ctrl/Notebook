@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../core/utils/formatting.dart';
 import '../../data/media/media_store.dart';
 import '../../data/models/note_media.dart';
 import '../../data/repositories/note_repository.dart';
@@ -79,12 +80,17 @@ class AudioHub extends ChangeNotifier {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String? _playerError;
+  double _speed = 1.0;
 
   bool get hasTrack => current != null;
   bool get isPlaying => _playing;
   Duration get position => _position;
   Duration get duration => _duration;
   String? get playerError => _playerError;
+
+  /// Playback speed, 0.5 to 3.0 in steps of 0.1. It is a player setting, so it
+  /// stays the same for the next file the user plays.
+  double get speed => _speed;
 
   bool isCurrent(NoteMedia media) => current?.id == media.id;
 
@@ -101,6 +107,7 @@ class AudioHub extends ChangeNotifier {
     _playerError = null;
     try {
       await _player.setFilePath(path);
+      await _player.setSpeed(_speed);
       current = media;
       currentPath = path;
       currentTitle = title;
@@ -124,7 +131,43 @@ class AudioHub extends ChangeNotifier {
 
   Future<void> seek(Duration position) async {
     if (!hasTrack) return;
-    await _player.seek(position);
+    final int total = _duration.inMilliseconds;
+    Duration target = position;
+    if (target.isNegative) target = Duration.zero;
+    if (total > 0 && target.inMilliseconds > total) {
+      target = Duration(milliseconds: total);
+    }
+    await _player.seek(target);
+  }
+
+  /// Seeks to [fraction] (0..1) of the file. The waveform uses it.
+  Future<void> seekFraction(double fraction) async {
+    if (!hasTrack) return;
+    final int total = _duration.inMilliseconds;
+    if (total <= 0) return;
+    final double safe = fraction.clamp(0.0, 1.0);
+    await seek(Duration(milliseconds: (total * safe).round()));
+  }
+
+  /// Jumps [offset] from the current position. A negative offset rewinds.
+  Future<void> skip(Duration offset) async {
+    if (!hasTrack) return;
+    await seek(_position + offset);
+  }
+
+  /// Changes the playback speed. A value outside 0.5..3.0 is clamped, and the
+  /// value snaps to the nearest 0.1 step.
+  Future<void> setSpeed(double value) async {
+    final double next = snapPlaybackSpeed(value);
+    if (next == _speed) return;
+    _speed = next;
+    notifyListeners();
+    if (!hasTrack) return;
+    try {
+      await _player.setSpeed(next);
+    } catch (_) {
+      // Some platform decoders refuse a speed; the stored value is still shown.
+    }
   }
 
   Future<void> closeTrack() async {
