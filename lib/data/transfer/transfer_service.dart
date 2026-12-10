@@ -3,10 +3,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
+import '../../core/utils/formatting.dart';
 import '../../core/utils/ids.dart';
 import '../../core/utils/preview.dart';
+import 'docx_export.dart';
 import '../media/media_store.dart';
 import '../models/folder.dart';
 import '../models/note.dart';
@@ -252,6 +255,160 @@ class TransferService {
     await target.writeAsString(_toHtml(item, p.basename(assets.path)), flush: true);
     return target;
   }
+
+  /// Writes a Word (`.docx`) file of one note.
+  ///
+  /// Pictures are placed on the page, and every audio or video file of the
+  /// note is packed inside the same document so the file stays complete.
+  Future<File> exportNoteAsWord(String noteId) async {
+    final List<_ExportNote> items = await _collect(<String>[noteId]);
+    if (items.isEmpty) throw TransferException('یادداشت پیدا نشد.');
+    final _ExportNote item = items.first;
+    await ensureExportDirectory();
+    final File target = _uniqueFile(
+      _exportDirectory,
+      _safeFileName(item.note.displayTitle),
+      'docx',
+    );
+    await target.writeAsBytes(await _toDocx(item), flush: true);
+    return target;
+  }
+
+  Future<Uint8List> _toDocx(_ExportNote item) async {
+    final List<DocxBlock> blocks = <DocxBlock>[];
+    int listNumber = 0;
+    for (final NoteBlock block in item.blocks) {
+      listNumber = block.type == BlockType.numberedList ? listNumber + 1 : 0;
+      if (block.type.isMedia) {
+        final NoteMedia? media = _mediaFor(item, block.mediaId);
+        if (media == null) continue;
+        final File file = _media.fileFor(media.relativePath);
+        if (!await file.exists()) continue;
+        final Uint8List bytes = await file.readAsBytes();
+        final String name = media.originalName.isNotEmpty
+            ? media.originalName
+            : p.basename(media.relativePath);
+        if (media.kind == MediaKind.image) {
+          final img.Image? decoded = img.decodeImage(bytes);
+          if (decoded == null) {
+            blocks.add(
+              DocxBlock(
+                style: DocxStyle.body,
+                spans: <DocxSpan>[DocxSpan('تصویر: $name')],
+              ),
+            );
+            continue;
+          }
+          String extension = media.extension;
+          Uint8List pictureBytes = bytes;
+          if (extension != 'png' &&
+              extension != 'jpeg' &&
+              extension != 'jpg' &&
+              extension != 'gif' &&
+              extension != 'bmp') {
+            // Word reads these four formats only; anything else becomes PNG.
+            pictureBytes = Uint8List.fromList(img.encodePng(decoded));
+            extension = 'png';
+          }
+          blocks.add(
+            DocxBlock(
+              style: DocxStyle.body,
+              picture: DocxPicture(
+                bytes: pictureBytes,
+                extension: extension,
+                width: decoded.width,
+                height: decoded.height,
+              ),
+              spans: block.caption == null
+                  ? const <DocxSpan>[]
+                  : <DocxSpan>[
+                      DocxSpan(block.caption!, italic: true),
+                    ],
+              align: _docxAlign(block.align),
+            ),
+          );
+          continue;
+        }
+        blocks.add(
+          DocxBlock(
+            style: DocxStyle.body,
+            spans: <DocxSpan>[
+              DocxSpan('${media.kind.label}: $name', bold: true),
+              if (media.durationMs > 0)
+                DocxSpan(
+                  ' — ${formatDuration(Duration(milliseconds: media.durationMs))}',
+                ),
+              if (media.sizeBytes > 0)
+                DocxSpan(' — ${formatFileSize(media.sizeBytes)}'),
+              const DocxSpan(' (داخل همین فایل ورد ذخیره شده است)'),
+              if (block.caption != null)
+                DocxSpan(' — ${block.caption!}', italic: true),
+            ],
+            align: _docxAlign(block.align),
+            attachment: DocxAttachment(
+              name: name,
+              extension: media.extension.isEmpty ? 'bin' : media.extension,
+              bytes: bytes,
+            ),
+          ),
+        );
+        continue;
+      }
+      if (block.type == BlockType.divider) {
+        blocks.add(
+          const DocxBlock(
+            style: DocxStyle.body,
+            spans: <DocxSpan>[DocxSpan('────────────')],
+            align: DocxAlign.center,
+          ),
+        );
+        continue;
+      }
+      final DocxStyle style = switch (block.type) {
+        BlockType.heading1 => DocxStyle.heading1,
+        BlockType.heading2 => DocxStyle.heading2,
+        BlockType.heading3 => DocxStyle.heading3,
+        BlockType.quote => DocxStyle.quote,
+        BlockType.bulletList || BlockType.numberedList => DocxStyle.listItem,
+        _ => DocxStyle.body,
+      };
+      final String? marker = switch (block.type) {
+        BlockType.bulletList => '•',
+        BlockType.numberedList => '${faNumber(listNumber)}.',
+        _ => null,
+      };
+      blocks.add(
+        DocxBlock(
+          style: style,
+          marker: marker,
+          align: _docxAlign(block.align),
+          spans: <DocxSpan>[
+            for (final TextRun run in block.text.runs)
+              DocxSpan(
+                run.text,
+                bold: run.bold,
+                italic: run.italic,
+                underline: run.underline,
+                strike: run.strike,
+                color: run.color,
+                highlight: run.highlight,
+              ),
+          ],
+        ),
+      );
+    }
+    return DocxWriter(
+      title: item.note.displayTitle,
+      subtitle: _formatTimestamp(item.note.updatedAt),
+    ).build(blocks);
+  }
+
+  DocxAlign? _docxAlign(String? align) => switch (align) {
+        'left' => DocxAlign.left,
+        'center' => DocxAlign.center,
+        'right' => DocxAlign.right,
+        _ => null,
+      };
 
   // -------------------------------------------------------------- import
 

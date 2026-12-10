@@ -381,6 +381,21 @@ class _ExportSheet extends ConsumerWidget {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.description_outlined, color: AppPalette.violet),
+              title: const Text('ورد (Word)'),
+              subtitle: const Text('فایل .docx با تصاویر و رسانه‌های درون آن'),
+              onTap: () async {
+                Navigator.of(context).pop();
+                await _export(
+                  context,
+                  ref,
+                  'فایل ورد',
+                  () async =>
+                      (await ref.read(transferServiceProvider).exportNoteAsWord(noteId)).path,
+                );
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.html_rounded, color: AppPalette.peachAccent),
               title: const Text('HTML'),
               subtitle: const Text('صفحه قابل مشاهده با تصاویر و پخش‌کننده'),

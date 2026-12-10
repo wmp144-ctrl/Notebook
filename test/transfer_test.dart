@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notebook/data/db/app_database.dart';
 import 'package:notebook/data/media/media_store.dart';
@@ -215,6 +216,86 @@ void main() {
         jsonDecode(await jsonFile.readAsString()) as Map<String, dynamic>;
     expect(decoded['format'], 'note-json');
     expect((decoded['blocks'] as List<dynamic>), hasLength(2));
+  });
+
+  test('Word export packs the pictures and the audio into one docx', () async {
+    final Note note = await sourceNotes.createNote();
+    final NoteMedia picture = await sourceMedia.importFile(
+      noteId: note.id,
+      sourcePath: (await writePng()).path,
+      kind: MediaKind.image,
+      originalName: 'shot.png',
+    );
+    final NoteMedia sound = await sourceMedia.importFile(
+      noteId: note.id,
+      sourcePath: (await writePng()).path,
+      kind: MediaKind.audio,
+      originalName: 'voice.mp3',
+    );
+    await sourceNotes.insertMedia(picture);
+    await sourceNotes.insertMedia(sound);
+
+    final List<NoteBlock> blocks = <NoteBlock>[
+      NoteBlock(id: 'w1', type: BlockType.heading1, text: RichText.plain('گزارش')),
+      NoteBlock(
+        id: 'w2',
+        type: BlockType.paragraph,
+        text: RichText.plain('سلام Hello')
+            .applyStyle(start: 0, end: 4, bold: true),
+        meta: const <String, Object?>{'align': 'center'},
+      ),
+      NoteBlock(id: 'w3', type: BlockType.bulletList, text: RichText.plain('نشانه')),
+      NoteBlock(id: 'w4', type: BlockType.numberedList, text: RichText.plain('اول')),
+      NoteBlock(id: 'w5', type: BlockType.numberedList, text: RichText.plain('دوم')),
+      NoteBlock(id: 'w6', type: BlockType.image, mediaId: picture.id),
+      NoteBlock(id: 'w7', type: BlockType.audio, mediaId: sound.id),
+    ];
+    await sourceNotes.saveNote(
+      note: note.copyWith(title: 'گزارش هفتگی'),
+      blocks: blocks,
+    );
+
+    final File docx = await sourceTransfer.exportNoteAsWord(note.id);
+    expect(docx.path.endsWith('.docx'), isTrue);
+
+    final List<int> bytes = await docx.readAsBytes();
+    expect(bytes.take(2).toList(), <int>[0x50, 0x4B]); // ZIP header
+
+    final Archive archive = ZipDecoder().decodeBytes(bytes);
+    final Map<String, String> textParts = <String, String>{
+      for (final ArchiveFile entry in archive)
+        if (entry.name.endsWith('.xml') || entry.name.endsWith('.rels'))
+          entry.name: utf8.decode(entry.content as List<int>),
+    };
+    expect(textParts.keys, contains('[Content_Types].xml'));
+    expect(textParts.keys, contains('word/document.xml'));
+    expect(textParts.keys, contains('word/_rels/document.xml.rels'));
+
+    final List<String> mediaParts = <String>[
+      for (final ArchiveFile entry in archive)
+        if (entry.name.startsWith('word/media/')) entry.name,
+    ];
+    expect(mediaParts, contains('word/media/image1.png'));
+    // The fixture is a PNG file stored as audio, so it keeps the .png part.
+    expect(mediaParts, contains('word/media/voice.png'));
+
+    final String document = textParts['word/document.xml']!;
+    expect(document, contains('گزارش هفتگی'));
+    // Bold run and plain run stay apart, so check both halves.
+    expect(document, contains('>سلام</w:t>'));
+    expect(document, contains('> Hello</w:t>'));
+    expect(document, contains('<w:drawing>'));
+    expect(document, contains('<w:jc w:val="center"/>'));
+    expect(document, contains('<w:bidi/>'));
+    expect(document, contains('•'));
+    expect(document, contains('۲.'));
+
+    final String rels = textParts['word/_rels/document.xml.rels']!;
+    expect(rels, contains('media/image1.png'));
+    expect(rels, contains('media/voice.png'));
+    final String embed =
+        RegExp(r'r:embed="([^"]+)"').firstMatch(document)!.group(1)!;
+    expect(rels, contains('Id="$embed"'));
   });
 
   test('invalid archives are rejected with a clear error', () async {
